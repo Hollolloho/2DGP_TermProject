@@ -141,7 +141,7 @@ def play(app, p, fps, option):
         if measuring:
             if g.guard_seen_until > g.time:
                 guard_events.add('seen')
-            if before != (g.guard_x, g.guard_y):
+            if before != (g.guard_x, g.guard_y) and g.guard_state == 'detected':
                 guard_events.add('chase')
             if g.guard_attack_at is not None:
                 guard_events.add('windup')

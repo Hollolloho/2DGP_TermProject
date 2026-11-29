@@ -58,11 +58,13 @@ class View:
         if approved_locomotion:
             self.load_player_locomotion(player.parent)
         for name, folder in (('terrain', 'terrain_v1'), ('props', 'props_v1'),
-                             ('guardian', 'guardian_v1'), ('shortcuts', 'shortcuts_v1')):
+                             ('guardian', 'guardian_motion_v1'), ('shortcuts', 'shortcuts_v1')):
             directory = Path('sprite/quarter')/folder
             data = json.loads((self.root/directory/'catalog.json').read_text(encoding='utf-8'))
             self.images[name] = self.load(directory/data['image'], pixel=True)
             self.atlases[name] = data['frames']
+            if name == 'guardian':
+                self.guardian_clips = data['clips']
         torch = Path('sprite/topdown/effects/torch')
         self.effects['torch'] = json.loads((self.root/torch.with_suffix('.json')).read_text())
         self.images['torch'] = self.load(torch.with_suffix('.png'), pixel=True)
@@ -301,8 +303,31 @@ class View:
         index = int(phase*len(frames)+1e-9) + clip.get('phase_offset_frames', int(name == 'walk-nw'))
         return frames[index % len(frames)]
 
+    def guardian_pose(self, game):
+        facing = self.facing[game.guard_direction]
+        if game.guard_state == 'attack':
+            clip = self.guardian_clips['attack_'+facing]
+            elapsed = max(0., game.time-game.guard_attack_started)*1000
+        elif game.guard_moving:
+            clip = self.guardian_clips['walk_'+facing]
+            elapsed = game.guard_stride/clip['cycle_distance_tiles']*clip['total_duration_ms']
+            elapsed %= clip['total_duration_ms']
+        else:
+            return 'idle_'+facing
+        index = bisect_right(tuple(accumulate(clip['durations_ms'])), round(elapsed, 8))
+        return clip['frames'][min(index,len(clip['frames'])-1)]
+
     def guardian(self, x, y, game, tint):
-        self.atlas(x, y, 'guardian', 'idle_'+self.facing[game.guard_direction], tint)
+        frame = self.guardian_pose(game)
+        self.atlas(x, y, 'guardian', frame, tint)
+        item = self.atlases['guardian'][frame]
+        px,py = item['pivot']
+        for part in item.get('overhangs', ()):
+            ox,oy = part['offset']
+            sx,sy,w,h = part['rect']
+            scale = self.world_scale
+            self.image('guardian',(x+(ox-px)*scale,y+(oy-py)*scale,w*scale,h*scale),
+                       (sx,sy,w,h),tint)
         if game.guard_attack_at is not None:
             self.text('!', x-3, y-68*self.world_scale, (255,204,112), size='font')
         if game.time < game.guard_alert_until:

@@ -2,7 +2,7 @@
 import ctypes
 import math
 from unittest.mock import patch
-from SourceCode.maze_model import Game
+from SourceCode.maze_model import Game, GUARD_DETECT_SECONDS
 from SourceCode.game_view import View,GOAL_HUD_RECT,PHASE_HUD_RECT,LW,LH
 from SourceCode import ui_theme as ui
 
@@ -162,7 +162,8 @@ def run(app):
                 game.player.x,game.player.y = cell[0]+.5,cell[1]+.5
                 game.guard = cell;game.update_visibility();press(app,p.SDLK_f)
                 assert game.state == 'puzzle' and game.puzzle_tab == kind
-                app.update(.02)
+                for _ in range(math.ceil(GUARD_DETECT_SECONDS/.02)):
+                    app.update(.02)
                 assert game.guard_attack_at is not None
                 assert '수호자 공격 예고' in labels(app)
                 if kind == 'choice':
