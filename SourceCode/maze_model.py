@@ -22,6 +22,7 @@ WALK_SPEED = 2.5 * math.hypot(HALF_TILE_W, HALF_TILE_H)
 RUN_SPEED = 4.1 * math.hypot(HALF_TILE_W, HALF_TILE_H)
 PLAYER_HALF_SIZE = .21  # 미로 충돌 상자의 반폭(격자 단위). 함정방 반지름과 별개다.
 MOVE_EPSILON = 1e-7  # 벽 면과 겹치지 않도록 남기는 격자 단위의 미세한 간격.
+CORNER_ASSIST_LIMIT = .125  # 열린 통로 입구에서만 허용하는 최대 옆 보정량.
 BASE_SIGHT_RADIUS, TORCH_SIGHT_RADIUS = 5.5, 7
 DIRECTIONS = ((0, 1), (-1, 0), (1, 0), (0, -1))  # down, left, right, up
 DIAGONAL_FACINGS = ('sw', 'nw', 'se', 'ne')
@@ -735,21 +736,30 @@ class Game:
         name = state+'-'+self.player.screen_facing
         return name if name in self.player_clips else state+'-'+DIAGONAL_FACINGS[self.player.direction]
 
-    def animate_movement(self, vx, vy, running=False, sprint_cost=0.):
+    def animate_movement(self, vx, vy, running=False, sprint_cost=0., *, facing_delta=None):
         if vx or vy:
+            heading_x, heading_y = facing_delta if facing_delta is not None else (vx, vy)
             # A screen-axis move ties two clips. Keep the current one if it fits.
-            alignment = [vx*x+vy*y for x, y in DIRECTIONS]
+            alignment = [heading_x*x+heading_y*y for x, y in DIRECTIONS]
             best = max(alignment)
             if alignment[self.player.direction] < best:
                 self.player.direction = alignment.index(best)
-            sx, sy = project(vx, vy)
+            sx, sy = project(heading_x, heading_y)
             self.player.screen_facing = (('s' if sy > 1e-8 else 'n' if sy < -1e-8 else '')
                                          + ('e' if sx > 1e-8 else 'w' if sx < -1e-8 else ''))
-            distance = math.hypot(sx, sy)
+            distance = math.hypot(*project(vx, vy))
             self.player.gait_distance += distance
             clip = self.player_clips.get(self.locomotion_clip_name('run' if running else 'walk'), {})
             cycle = clip.get('cycle_distance_px', RUN_CYCLE_PX if running else WALK_CYCLE_PX)
-            phase = (self.player.gait_phase + distance/cycle) % 1.
+            phase = self.player.gait_phase
+            if self.player.state == 'idle' and (entries := clip.get('idle_entry_frames')):
+                count = len(clip['frames'])
+                offset = clip.get('phase_offset_frames', 0)
+                candidates = [((frame-offset) % count)/count for frame in entries]
+                closest = min(candidates, key=lambda entry: abs((entry-phase+.5) % 1.-.5))
+                if abs((closest-phase+.5) % 1.-.5) > .5/count:
+                    phase = closest
+            phase = (phase + distance/cycle) % 1.
             # dt 분할에 따른 부동소수점 오차가 주기 경계의 프레임을 바꾸지 않게 한다.
             self.player.gait_phase = 0. if min(phase, 1.-phase) < 1e-10 else phase
             if running:
@@ -781,6 +791,8 @@ class Game:
             return 0., 0.
         x, y = self.player.x, self.player.y
         radius = PLAYER_HALF_SIZE
+        extent = max(abs(dx), abs(dy))
+        gap = MOVE_EPSILON/extent
         fraction = 1.0
         walls = []
         for wall_y in range(math.floor(min(y,y+dy)-radius),math.floor(max(y,y+dy)+radius)+1):
@@ -798,7 +810,11 @@ class Game:
                     enter = max(enter,min(first,last));leave = min(leave,max(first,last))
             else:
                 if enter <= leave and leave > 0 and enter <= fraction:
-                    gap = MOVE_EPSILON/max(abs(dx),abs(dy))
+                    # 모서리를 스치고 빠져나가는 경우에는 벽 안을 지나지 않는다.
+                    # 도착점이 모서리에 닿을 때는 안전한 위치에서 멈춘다.
+                    touches_corner = (leave-enter)*extent <= 1e-12
+                    if touches_corner and enter < 1.-gap:
+                        continue
                     fraction = max(0.,enter-gap)
         moved_x, moved_y = dx*fraction, dy*fraction
         if max(abs(moved_x), abs(moved_y)) < MOVE_EPSILON:
@@ -806,6 +822,37 @@ class Game:
         self.player.x += moved_x
         self.player.y += moved_y
         return moved_x, moved_y
+
+    def move_explorer(self, dx, dy):
+        """If a shoulder catches an open doorway, use the remaining step to clear it."""
+        moved = self.move_straight(dx, dy)
+        if bool(dx) == bool(dy):
+            return moved
+        axis = 0 if dx else 1
+        side = 1-axis
+        forward = (dx, dy)[axis]
+        remaining = abs(forward-moved[axis])
+        if remaining <= MOVE_EPSILON:
+            return moved
+
+        position = (self.player.x, self.player.y)
+        lane = math.floor(position[side])
+        clearance = PLAYER_HALF_SIZE + 2*MOVE_EPSILON
+        ahead = [lane, lane]
+        ahead[axis] = math.floor(position[axis]+math.copysign(clearance, forward))
+        if self.solid(*ahead):
+            return moved
+
+        aligned = min(max(position[side], lane+clearance), lane+1-clearance)
+        correction = aligned-position[side]
+        if not MOVE_EPSILON < abs(correction) <= CORNER_ASSIST_LIMIT:
+            return moved
+
+        drift = math.copysign(min(abs(correction), remaining), correction)
+        lateral = self.move_straight(0., drift) if dx else self.move_straight(drift, 0.)
+        advance = math.copysign(remaining-abs(lateral[side]), forward)
+        finish = self.move_straight(advance, 0.) if dx else self.move_straight(0., advance)
+        return moved[0]+lateral[0]+finish[0], moved[1]+lateral[1]+finish[1]
 
     def safe_position(self, next_grid):
         """몸 전체가 들어가면 유지하고, 아니면 이전 통로를 따라 공통 통로를 찾는다."""
@@ -1339,8 +1386,8 @@ class Game:
         vx = vy = 0.
         if magnitude:
             speed = RUN_SPEED if running else WALK_SPEED
-            vx, vy = self.move_straight(dx/magnitude*dt*speed, dy/magnitude*dt*speed)
-        self.animate_movement(vx,vy,running,sprint_cost)
+            vx, vy = self.move_explorer(dx/magnitude*dt*speed, dy/magnitude*dt*speed)
+        self.animate_movement(vx,vy,running,sprint_cost,facing_delta=(dx,dy))
         if self.attack_facing and not self.map_open:
             for hit_ms in self.attack_hits_ms:
                 if previous_attack_time < hit_ms/1000 <= self.attack_time:

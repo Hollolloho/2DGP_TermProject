@@ -79,7 +79,7 @@ TITLE = b'Walk MVP - NW NE 16 - Flat Ground Review'
 
 class ReviewView(View):
     def __init__(self):
-        super().__init__(ROOT)
+        super().__init__(ROOT, approved_locomotion=False)
         self.variants = {}
         video_packs = []
         if VIDEO_NW:
@@ -406,22 +406,7 @@ class FlatReview:
     def update(self, dt):
         if not self.paused:
             self.game.phase_time = 0.
-            movement = self.movement_keys()
-            player = self.game.player
-            facing = CARDINAL_FACINGS.get(movement)
-            if player.state == 'idle' and facing:
-                clip = self.view.variants[self.view.variant]['walk-'+facing]
-                entry = clip.get('idle_entry_frames')
-                if entry:
-                    count = len(clip['frames'])
-                    offset = clip.get('phase_offset_frames', 0)
-                    phases = [((frame-offset) % count)/count for frame in entry]
-                    closest = min(
-                        phases, key=lambda phase: abs((phase-player.gait_phase+.5) % 1-.5)
-                    )
-                    if abs((closest-player.gait_phase+.5) % 1-.5) > .5/count:
-                        player.gait_phase = closest
-            self.game.update(dt*self.view.playback_rate, *movement)
+            self.game.update(dt*self.view.playback_rate, *self.movement_keys())
 
     def render(self, dt):
         self.fps_frames += 1

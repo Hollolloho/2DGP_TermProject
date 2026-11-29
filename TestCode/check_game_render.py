@@ -113,11 +113,33 @@ def run(app):
                 view.draw(room)
             return {call.args[0] for call in text.call_args_list}
 
+        def door_frames(game, cell):
+            with patch.object(view, 'atlas', wraps=view.atlas) as atlas:
+                view.draw(game)
+            point = view.world(cell[0]+.5, cell[1]+.5)
+            return [call.args[3] for call in atlas.call_args_list
+                    if call.args[:3] == (*point, 'shortcuts') and call.args[3].startswith('puzzle_')]
+
+        day = Game(117, player_clips=view.player_catalog['clips'])
+        puzzle = day.puzzle_gate[0]
+        route = day.route_options[0]
+        for cell, position in ((puzzle, (21.6, 4.4)), (route.gate, (27.6, 8.4))):
+            day.observed.add(cell)
+            day.player.x, day.player.y = position
+            day.update_visibility()
+            assert cell not in day.visible and not door_frames(day, cell)
+
+        before = route.path[route.path.index(route.gate)-1]
+        day.player.x, day.player.y = before[0]+.5, before[1]+.5
+        day.update_visibility()
+        assert door_frames(day, route.gate) == ['puzzle_closed_north']
+
         try:
             for approach, position in ((near, (17.5, 5.5)), (far, (17.28, 7.21))):
                 room.player.x, room.player.y = position
                 room.update_visibility()
                 assert wall in room.visible and approach in room.visible
+                assert door_frames(room, wall) == ['puzzle_closed_north']
                 with patch.object(view, 'badge', wraps=view.badge) as badge:
                     assert hint in HUD_text()
                 assert not [call for call in badge.call_args_list if call.args[0] == 'P'], 'active P must have one F prompt'
@@ -140,7 +162,7 @@ def run(app):
             room.grid[wall[1]][wall[0]] = 0
             press(interact)
             assert room.state == 'explore' and hint not in HUD_text()
-            print('PASS: SDL dawn puzzle P and F at both sides, exact far position, Esc, map, reserved and open gates.')
+            print('PASS: SDL puzzle and choice doors hidden beyond walls; puzzle door and F visible from both approaches.')
         finally:
             app.game = g
             app.held.clear()
@@ -511,7 +533,7 @@ def run(app):
             assert room.player.screen_facing == 'ne' and room.attack_facing == 'sw'
             assert app.view.player_frame(room) == clip['frames'][0]['rect']
             view = app.view
-            walk_sw = room.player_clips['walk-sw']
+            walk_sw = view.attack_leg_clips['walk-sw']
             phase = (-room.player.gait_phase) % 1
             leg_index = int(phase*len(walk_sw['frames'])+1e-9) % len(walk_sw['frames'])
             calls = []
@@ -538,7 +560,7 @@ def run(app):
                 walk, frame = view.locomotion_pose(room, 'walk')
                 assert walk is room.player_clips['walk-ne']
                 assert calls == [
-                    ('player', (148, 86, 64, 64), walk['frames'][frame]['rect']),
+                    ('player-walk-ne', (148, 86, 64, 64), walk['frames'][frame]['rect']),
                     ('torch', (148+walk['torch_mounts'][frame][0], 86+walk['torch_mounts'][frame][1]), None),
                 ]
             finally:
@@ -736,17 +758,24 @@ def run(app):
             assert isclose(actor.x, 16.5) and isclose(actor.y, 11.5)
             assert room.can_stand(actor.x, actor.y)
 
-            # 실제 입력으로 상하좌우 자세와 걷기 0.8초 주기를 검사한다.
+            # 실제 입력으로 8방향의 걷기 주기와 정지·재출발·방향 전환을 검사한다.
             room.grid = [[0]*len(row) for row in room.grid]
-            walk_schedules = {'20 FPS': [.05]*16}
-            walk_schedules.update({name: times[:round(len(times)*.8)] for name, times in schedules.items()})
-            cardinal = ((north, 'n', 'north', 0, -1), (south, 's', 'south', 0, 1),
-                        (west, 'w', 'west', -1, 0), (east, 'e', 'east', 1, 0))
-            for keys, facing, label, sx, sy in cardinal:
+            walk_schedules = {'20 FPS': [.05]*20, **schedules}
+            facings = ('n', 'w', 's', 'e', 'nw', 'ne', 'sw', 'se')
+            turns = (east, south, west, north, (d,), (s,), (w,), (a,))
+            turn_facings = ('e', 's', 'w', 'n', 'ne', 'se', 'nw', 'sw')
+            for (keys, sx, sy), facing, turn_keys, turn_facing in zip(commands, facings, turns, turn_facings):
                 walk_name, idle_name = f'walk-{facing}', f'idle-{facing}'
-                walk = clips[walk_name]
-                assert len(walk['frames']) == 16 and walk['durations_ms'] == [50]*16
+                walk, idle = clips[walk_name], clips[idle_name]
+                assert walk['body_texture'] == f'player-{walk_name}'
+                assert idle['body_texture'] == f'player-{idle_name}'
+                assert len(walk['frames']) == 16
+                period = walk['cycle_distance_px']/WALK_SPEED
+                assert isclose(period, .321, abs_tol=.0005)
                 offset = walk['phase_offset_frames']
+                entries = walk['idle_entry_frames']
+                entry_phase = min((((frame-offset) % 16)/16 for frame in entries),
+                                  key=lambda phase: min(phase, 1-phase))
                 for schedule, times in walk_schedules.items():
                     reset()
                     actor.gait_phase = actor.gait_distance = 0.
@@ -758,29 +787,38 @@ def run(app):
                     for tick, dt in enumerate(times, start=1):
                         app.update(dt)
                         elapsed += dt
-                        index = (int(elapsed/.05+1e-9)+offset) % 16
+                        index = (int((entry_phase+elapsed/period)*16+1e-9)+offset) % 16
                         assert room.locomotion_clip_name('walk') == walk_name
                         frame = view.player_frame(room)
                         assert frame == walk['frames'][index]['rect'], (walk_name, schedule, elapsed, index)
                         seen.add(tuple(frame))
-                        if schedule == '20 FPS':
+                        if schedule == '20 FPS' and tick == 4:
                             view.draw(room)
-                            if tick % 4 == 0:
-                                view.capture(output/f'{label}-walk-{tick:02}.png')
-                    assert isclose(elapsed, .8) and len(seen) == 16
-                    assert actor.gait_phase == 0.
-                    assert isclose(actor.gait_distance, WALK_SPEED*.8, abs_tol=1e-8)
+                    if schedule in ('60 FPS', '120 FPS'):
+                        assert len(seen) == 16
+                    assert elapsed > 3*period
+                    assert isclose(actor.gait_distance, WALK_SPEED*elapsed, abs_tol=1e-8)
                     dx, dy = project(actor.x-15.5, actor.y-11.5)
-                    assert isclose(dx, sx*WALK_SPEED*.8, abs_tol=1e-8)
-                    assert isclose(dy, sy*WALK_SPEED*.8, abs_tol=1e-8)
+                    assert isclose(dx, sx*WALK_SPEED*elapsed/hypot(sx, sy), abs_tol=1e-8)
+                    assert isclose(dy, sy*WALK_SPEED*elapsed/hypot(sx, sy), abs_tol=1e-8)
                     for key in keys:
                         inject_key(key, down=False)
                     app.handle_events()
+                    phase = actor.gait_phase
+                    press(*turn_keys, timesteps=[.001])
+                    assert room.locomotion_clip_name('walk') == f'walk-{turn_facing}'
+                    assert isclose(actor.gait_phase, (phase+.001/period) % 1, abs_tol=1e-8)
+                    press(*keys, timesteps=[.001])
                     press(ticks=1)
                     assert room.locomotion_clip_name('idle') == idle_name
-                    assert view.player_frame(room) == clips[idle_name]['frames'][0]['rect']
-                print(f'PASS: {walk_name} 16 frames in 0.8s at 20/30/60/120 FPS and variable dt, projected speed and {idle_name} on release.')
-            print('PASS: four orthogonal screen chords select their cardinal idle poses on release.')
+                    assert view.player_pose(room) == (idle, idle['still_frame'])
+                    press(*keys, timesteps=[.001])
+                    restarted, _ = view.player_pose(room)
+                    assert restarted is walk
+                    start = (actor.gait_phase-.001/period) % 1.
+                    assert any(abs((start-(entry-offset)/16+.5) % 1.-.5) <= .5/16+1e-8
+                               for entry in entries)
+                print(f'PASS: {walk_name} in 0.321s, turns preserve phase and restart selects a passing pose.')
             print(f'PASS: 256 SDL speed cases (30/60/120 FPS + variable dt), max error {max_speed_error:.3g} px/s; straight wall stops, swept corners, narrow corridors and immediate release.')
         finally:
             app.game = g
