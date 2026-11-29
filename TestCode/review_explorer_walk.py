@@ -34,7 +34,9 @@ EAST_PREVIOUS_PACK = Path('sprite/quarter/player_explorer_field_east_base_v2')
 WEST_PACK = Path('sprite/quarter/player_explorer_field_west_v1')
 SOUTH_PACK = Path('sprite/quarter/player_explorer_field_south_omni_v2')
 SOUTH_PREVIOUS_PACK = Path('sprite/quarter/player_explorer_field_south_omni_v1')
-FIELD_SOUTH = '--field-south' in sys.argv
+NORTH_PACK = Path('sprite/quarter/player_explorer_field_north_omni_v1')
+FIELD_NORTH = '--field-north' in sys.argv
+FIELD_SOUTH = FIELD_NORTH or '--field-south' in sys.argv
 FIELD_WEST = FIELD_SOUTH or '--field-west' in sys.argv
 FIELD_EAST = FIELD_WEST or '--field-east' in sys.argv
 FIELD_SW = FIELD_EAST or '--field-sw' in sys.argv
@@ -60,6 +62,7 @@ FACES = {p.SDLK_w: 'nw', p.SDLK_a: 'sw', p.SDLK_s: 'se', p.SDLK_d: 'ne'}
 EAST_KEYS = (p.SDLK_s, p.SDLK_d)
 WEST_KEYS = (p.SDLK_w, p.SDLK_a)
 SOUTH_KEYS = (p.SDLK_s, p.SDLK_a)
+NORTH_KEYS = (p.SDLK_w, p.SDLK_d)
 CARDINAL_ARROWS = {p.SDLK_RIGHT: (1, -1)} if FIELD_EAST else {}
 CARDINAL_FACINGS = {(1, -1): 'e'} if FIELD_EAST else {}
 if FIELD_WEST:
@@ -68,6 +71,9 @@ if FIELD_WEST:
 if FIELD_SOUTH:
     CARDINAL_ARROWS[p.SDLK_DOWN] = (1, 1)
     CARDINAL_FACINGS[(1, 1)] = 's'
+if FIELD_NORTH:
+    CARDINAL_ARROWS[p.SDLK_UP] = (-1, -1)
+    CARDINAL_FACINGS[(-1, -1)] = 'n'
 TITLE = b'Walk MVP - NW NE 16 - Flat Ground Review'
 
 
@@ -180,6 +186,11 @@ class ReviewView(View):
             self.south_idle = self.field_clip(SOUTH_PREVIOUS_PACK, 'idle', 's', 'review-field-south-idle')
             for variant, pack in ((COMPARISON_VARIANT, SOUTH_PREVIOUS_PACK), (DEFAULT_VARIANT, SOUTH_PACK)):
                 self.variants[variant]['walk-s'] = self.field_clip(pack, 'walk', 's', f'review-{variant}')
+        if FIELD_NORTH:
+            north = self.field_clip(NORTH_PACK, 'walk', 'n', 'review-field-north')
+            self.north_idle = self.field_clip(NORTH_PACK, 'idle', 'n', 'review-field-north-idle')
+            for variant in (COMPARISON_VARIANT, DEFAULT_VARIANT):
+                self.variants[variant]['walk-n'] = north
         self.variant = 'after'
         self.authored_pace = True
         self.playback_rate = 1.
@@ -210,6 +221,8 @@ class ReviewView(View):
             self.player_catalog['clips']['idle-w'] = self.west_idle
         if FIELD_SOUTH:
             self.player_catalog['clips']['idle-s'] = self.south_idle
+        if FIELD_NORTH:
+            self.player_catalog['clips']['idle-n'] = self.north_idle
 
     def set_pace(self, authored):
         self.authored_pace = authored
@@ -235,6 +248,8 @@ class ReviewView(View):
                     self.variants[name]['walk-w']['cycle_distance_px'] = distance
                 if FIELD_SOUTH:
                     self.variants[name]['walk-s']['cycle_distance_px'] = distance
+                if FIELD_NORTH:
+                    self.variants[name]['walk-n']['cycle_distance_px'] = distance
 
     def walk_period(self, facing):
         return self.player_catalog['clips']['walk-'+facing]['cycle_distance_px']/WALK_SPEED
@@ -260,6 +275,7 @@ class ReviewView(View):
             label = {'E': '탐험가 3시' if FIELD_SOUTH or self.variant == DEFAULT_VARIANT else '기존 3시',
                      'W': '탐험가 9시' if FIELD_WEST else '기존 9시',
                      'S': '6시 수정 후' if self.variant == DEFAULT_VARIANT else '6시 수정 전',
+                     'N': '탐험가 12시' if FIELD_NORTH else '기존 12시',
                      'SW': '탐험가 A 영상', 'NW': '탐험가 W v2',
                      'SE': '탐험가 S v4', 'NE': '탐험가 D 영상'}.get(face, '기존')
         elif FIELD_SW:
@@ -283,7 +299,8 @@ class ReviewView(View):
                   f' · 표시 {self.actual_fps:.0f}FPS', 24, 44, tone)
         comparison_key = ('Tab A 전후 비교' if FIELD_SW else 'Tab D 전후 비교' if FIELD_NE else
                           'Tab S 전후 비교' if FIELD_SE else 'Tab 전후 비교')
-        controls = ('↓/S+A 6시  |  ← 9시  → 3시  |  Tab 6시 팔 비교' if FIELD_SOUTH else
+        controls = ('↑/W+D 12시  ↓/S+A 6시  ←/→ 9시/3시' if FIELD_NORTH else
+                    '↓/S+A 6시  |  ← 9시  → 3시  |  Tab 6시 팔 비교' if FIELD_SOUTH else
                     '←/W+A 9시  →/S+D 3시  |  Tab 3시 비교' if FIELD_WEST else
                     '→ 또는 S+D 3시  |  WASD 대각  |  Tab 전후 비교' if FIELD_EAST else
                     'W 북서  A 남서  S 남동  D 북동  |  '+comparison_key)
@@ -320,9 +337,11 @@ class FlatReview:
         self.held.clear()
         player = self.game.player
         player.x, player.y = COLS/2, ROWS/2
-        player.direction = (2 if FIELD_SOUTH else 0 if FIELD_WEST else 3 if FIELD_EAST else 0 if FIELD_SW else
+        player.direction = (1 if FIELD_NORTH else 2 if FIELD_SOUTH else 0 if FIELD_WEST else
+                            3 if FIELD_EAST else 0 if FIELD_SW else
                             3 if FIELD_NE else 2 if FIELD_SE else 1 if VIDEO_NW else 3)
-        player.screen_facing = ('s' if FIELD_SOUTH else 'w' if FIELD_WEST else 'e' if FIELD_EAST else
+        player.screen_facing = ('n' if FIELD_NORTH else 's' if FIELD_SOUTH else 'w' if FIELD_WEST else
+                                'e' if FIELD_EAST else
                                 DIAGONAL_FACINGS[player.direction])
         player.gait_phase = 0.
         player.rest()
@@ -427,6 +446,8 @@ def check(mode):
         inputs.append((WEST_KEYS, 'w'))
     if FIELD_SOUTH:
         inputs.append((SOUTH_KEYS, 's'))
+    if FIELD_NORTH:
+        inputs.append((NORTH_KEYS, 'n'))
     for variant in (COMPARISON_VARIANT, DEFAULT_VARIANT):
         mode.view.set_variant(variant)
         for authored in (True, False):
@@ -444,6 +465,8 @@ def check(mode):
                     sync_faces.add('w')
                 if FIELD_SOUTH:
                     sync_faces.add('s')
+                if FIELD_NORTH:
+                    sync_faces.add('n')
                 for keys, face in inputs:
                     if face not in sync_faces:
                         continue
@@ -503,6 +526,8 @@ def check(mode):
                         expected_idle = 'review-field-west-idle'
                     elif face == 's' and FIELD_SOUTH:
                         expected_idle = 'review-field-south-idle'
+                    elif face == 'n' and FIELD_NORTH:
+                        expected_idle = 'review-field-north-idle'
                     assert clip['review_texture'] == expected_idle
                     mode.held = list(keys)
                     mode.update(.001)
@@ -550,10 +575,13 @@ def check(mode):
             assert {k: v for k, v in a[action].items() if k != 'review_texture'} == {
                 k: v for k, v in b[action].items() if k != 'review_texture'
             }
+        if FIELD_NORTH:
+            assert len(b['walk-n']['frames']) == 16 and sum(b['walk-n']['durations_ms']) == 321
         for key in ('cycle_distance_px', 'step_events', 'phase_offset_frames'):
             assert a[action][key] == b[action][key]
         assert b[action]['cycle_distance_px'] == b['walk-nw']['cycle_distance_px']
-        group = ('W/A/S/D/S+D/W+A/S+A' if FIELD_SOUTH else 'W/A/S/D/S+D/W+A' if FIELD_WEST else
+        group = ('W/A/S/D/S+D/W+A/S+A/W+D' if FIELD_NORTH else 'W/A/S/D/S+D/W+A/S+A' if FIELD_SOUTH else
+                 'W/A/S/D/S+D/W+A' if FIELD_WEST else
                  'W/A/S/D/S+D' if FIELD_EAST else
                  'W/A/S/D' if FIELD_SW else 'W/S/D' if FIELD_NE else 'W/S')
         print(f'PASS: {group} advance at the same cadence for 3 loops in both pace modes.')
@@ -565,8 +593,11 @@ def check(mode):
             starts.extend([(WEST_KEYS, 'w', (-1, 0)), ((p.SDLK_LEFT,), 'w', (-1, 0))])
         if FIELD_SOUTH:
             starts.extend([(SOUTH_KEYS, 's', (0, 1)), ((p.SDLK_DOWN,), 's', (0, 1))])
+        if FIELD_NORTH:
+            starts.extend([(NORTH_KEYS, 'n', (0, -1)), ((p.SDLK_UP,), 'n', (0, -1))])
         for keys, facing, screen_vector in starts:
-            transitions = (((0., 2), (.23, 2), (.57, 10), (.95, 2)) if facing == 's' else
+            transitions = (((0., 14), (.30, 6), (.55, 6), (.95, 14)) if facing == 'n' else
+                           ((0., 2), (.23, 2), (.57, 10), (.95, 2)) if facing == 's' else
                            ((0., 4), (.34, 4), (.59, 12), (.95, 12)))
             for phase, entry in transitions:
                 mode.reset()
@@ -588,14 +619,14 @@ def check(mode):
     mode.view.draw(mode.game)
     if VIDEO_NW:
         review_key = p.SDLK_a if FIELD_SW else p.SDLK_d if FIELD_NE else p.SDLK_s if FIELD_SE else p.SDLK_w
-        review_keys = SOUTH_KEYS if FIELD_SOUTH else WEST_KEYS if FIELD_WEST else EAST_KEYS
+        review_keys = NORTH_KEYS if FIELD_NORTH else SOUTH_KEYS if FIELD_SOUTH else WEST_KEYS if FIELD_WEST else EAST_KEYS
         mode.held = list(review_keys) if FIELD_EAST else [review_key]
         mode.update(.001)
         mode.view.draw(mode.game)
         mode.held.clear()
         mode.update(.001)
         mode.view.draw(mode.game)
-        selected = ('S+A' if FIELD_SOUTH else 'W+A' if FIELD_WEST else 'S+D' if FIELD_EAST else
+        selected = ('W+D' if FIELD_NORTH else 'S+A' if FIELD_SOUTH else 'W+A' if FIELD_WEST else 'S+D' if FIELD_EAST else
                     {p.SDLK_a: 'A', p.SDLK_d: 'D', p.SDLK_s: 'S', p.SDLK_w: 'W'}[review_key])
         print(f'PASS: {selected} Idle and Walk render, including stop and restart.')
     print(f'PASS: {cadence} cadence cases x3 loops, {restarts} restarts, '
@@ -612,7 +643,8 @@ def main():
             p.renderer = p.SDL_CreateRenderer(p.window, -1, p.SDL_RENDERER_SOFTWARE)
         assert p.renderer, p.SDL_GetError()
         p.print_fps = lambda: None
-        title = b'Explorer South Idle + Walk - Flat Ground Review' if FIELD_SOUTH else (
+        title = b'Explorer North Idle + Walk - Flat Ground Review' if FIELD_NORTH else (
+            b'Explorer South Idle + Walk - Flat Ground Review' if FIELD_SOUTH else
             b'Explorer West Idle + Walk - Flat Ground Review' if FIELD_WEST else
             b'Explorer East Idle + Walk - Flat Ground Review' if FIELD_EAST else
             b'Explorer A Omni Idle + Walk - Flat Ground Review' if FIELD_SW else
@@ -638,7 +670,9 @@ def main():
                      'field': 'Explorer W Idle + Walk (16 frames)',
                      'video': 'W NW video Idle + Walk (16 frames)',
                      'after': 'Walk MVP NW/NE16'}[DEFAULT_VARIANT]
-            if FIELD_WEST and not FIELD_SOUTH:
+            if FIELD_NORTH:
+                label = 'Explorer North Idle + Walk (16 frames)'
+            elif FIELD_WEST and not FIELD_SOUTH:
                 label = 'Explorer West Idle + Walk (16 frames)'
             print(f'{label} ready. WASD/Tab/F3/Space/[ ].', flush=True)
             run_loop(mode, p)
