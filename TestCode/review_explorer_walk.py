@@ -620,7 +620,8 @@ def check(mode):
 
 def main():
     checking = '--check' in sys.argv
-    p.open_canvas(LW*SCALE, LH*SCALE, sync=not checking)
+    from SourceCode.frame_timing import open_unsynced_canvas
+    open_unsynced_canvas(p, LW*SCALE, LH*SCALE)
     disable_text_input(p)
     mode = None
     try:
