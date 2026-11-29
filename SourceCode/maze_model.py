@@ -1089,6 +1089,8 @@ class Game:
                 self.return_from_path(completed=forward)
 
     def _enter_trap(self, kind):
+        self.trap_yaw = self.trap_movement_yaw = 0.
+        self.trap_hit_at = -10.
         self.trap_kind = kind
         self.trap_return = self.player.x, self.player.y
         self.trap_return_direction = self.player.direction
@@ -1293,7 +1295,11 @@ class Game:
             if self.time+1e-9 >= self.guard_attack_at:
                 self.guard_attack_at = None
                 self.guard_ready_at = self.time+GUARD_COOLDOWN
-                if in_reach:
+                facing_x,facing_y = DIRECTIONS[self.guard_direction]
+                # The attack pose stays locked through its windup and recovery.
+                # Crossing behind the attacker must evade that swing.
+                in_front = dx*facing_x+dy*facing_y >= -1e-9
+                if in_reach and in_front:
                     self.take_guard_hit()
             return
         if self.guard_state == 'attack':

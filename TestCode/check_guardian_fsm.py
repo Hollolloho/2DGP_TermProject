@@ -49,6 +49,16 @@ def check(hz):
     advance(g,.02,hz)
     assert g.guard_state == 'attack'
 
+    # Actual walk behind a locked +X swing during its 450ms windup.
+    g = arena()
+    g.player.x,g.player.y = g.guard_x+.50,g.guard_y+.35
+    attack(g,hz)
+    locked = g.guard_direction
+    for _ in range(count := math.ceil(GUARD_WINDUP*hz)):
+        g.update(GUARD_WINDUP/count, -1, 0)
+    assert g.guard_direction == locked == 2 and g.player.x < g.guard_x
+    assert g.player.hp == 100 and g.guard_attack_at is None
+
     g = arena()
     g.grid[10][13] = 1
     advance(g,.2,hz)

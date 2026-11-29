@@ -51,6 +51,8 @@ def inject_mouse(event_type, point, held=True):
 
 
 def run(app):
+    from .check_trap_reentry import run as check_trap_reentry
+    check_trap_reentry(app)
     from .check_guardian_render import run as check_guardian_render
     check_guardian_render(app)
     from .check_boulder_render import run as check_boulder_render
