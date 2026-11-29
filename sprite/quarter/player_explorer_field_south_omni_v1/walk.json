@@ -1,0 +1,232 @@
+{
+  "schema": "explorer.walk.pico2d.v1",
+  "frame_size": [
+    64,
+    64
+  ],
+  "pivot": [
+    32,
+    54
+  ],
+  "sampling": "nearest",
+  "image": "walk.png",
+  "sheet_size": [
+    256,
+    256
+  ],
+  "source": {
+    "video": "gemini_generated_video_d11aa9a6.mp4",
+    "fps": 24,
+    "source_start_frame": 144,
+    "source_boundary_frame_exclusive": 176,
+    "source_frames": [
+      144,
+      146,
+      148,
+      150,
+      152,
+      154,
+      156,
+      158,
+      160,
+      162,
+      164,
+      166,
+      168,
+      170,
+      172,
+      174
+    ],
+    "common_scale": 0.0728744939271255,
+    "common_screen_center_x": 640.5,
+    "median_sole_y": 678.5,
+    "color_gain": 0.8722335739466989
+  },
+  "clips": {
+    "walk-s": {
+      "direction": "s",
+      "loop": true,
+      "frames": [
+        {
+          "rect": [
+            0,
+            0,
+            64,
+            64
+          ],
+          "source_index": 144
+        },
+        {
+          "rect": [
+            64,
+            0,
+            64,
+            64
+          ],
+          "source_index": 146
+        },
+        {
+          "rect": [
+            128,
+            0,
+            64,
+            64
+          ],
+          "source_index": 148
+        },
+        {
+          "rect": [
+            192,
+            0,
+            64,
+            64
+          ],
+          "source_index": 150
+        },
+        {
+          "rect": [
+            0,
+            64,
+            64,
+            64
+          ],
+          "source_index": 152
+        },
+        {
+          "rect": [
+            64,
+            64,
+            64,
+            64
+          ],
+          "source_index": 154
+        },
+        {
+          "rect": [
+            128,
+            64,
+            64,
+            64
+          ],
+          "source_index": 156
+        },
+        {
+          "rect": [
+            192,
+            64,
+            64,
+            64
+          ],
+          "source_index": 158
+        },
+        {
+          "rect": [
+            0,
+            128,
+            64,
+            64
+          ],
+          "source_index": 160
+        },
+        {
+          "rect": [
+            64,
+            128,
+            64,
+            64
+          ],
+          "source_index": 162
+        },
+        {
+          "rect": [
+            128,
+            128,
+            64,
+            64
+          ],
+          "source_index": 164
+        },
+        {
+          "rect": [
+            192,
+            128,
+            64,
+            64
+          ],
+          "source_index": 166
+        },
+        {
+          "rect": [
+            0,
+            192,
+            64,
+            64
+          ],
+          "source_index": 168
+        },
+        {
+          "rect": [
+            64,
+            192,
+            64,
+            64
+          ],
+          "source_index": 170
+        },
+        {
+          "rect": [
+            128,
+            192,
+            64,
+            64
+          ],
+          "source_index": 172
+        },
+        {
+          "rect": [
+            192,
+            192,
+            64,
+            64
+          ],
+          "source_index": 174
+        }
+      ],
+      "phase_offset_frames": 0,
+      "cycle_distance_px": 28.754794,
+      "total_duration_ms": 321,
+      "durations_ms": [
+        20,
+        20,
+        20,
+        20,
+        20,
+        21,
+        20,
+        20,
+        20,
+        20,
+        20,
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "step_events": [
+        {
+          "frame": 3,
+          "event": "step_contact_1"
+        },
+        {
+          "frame": 11,
+          "event": "step_contact_2"
+        }
+      ],
+      "idle_entry_frames": [
+        2,
+        10
+      ]
+    }
+  }
+}
