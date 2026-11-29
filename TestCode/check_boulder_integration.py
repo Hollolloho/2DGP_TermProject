@@ -147,7 +147,7 @@ def check_result_priority():
 
 
 def check_course_and_targets():
-    for hz in (30,60,120):
+    for hz in (30,60,120,144):
         game = entered(100.)
         room = game.boulder_room
         puzzle_path = game.puzzle.path[:]

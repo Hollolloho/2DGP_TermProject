@@ -37,7 +37,7 @@ def check_geometry_and_rolling():
         z = LANE_START+boundary*LANE_DEPTH
         for x in (-1.3,-1.,0.,1.,1.3):
             assert abs(floor_height(x,z-1e-6)-floor_height(x,z+1e-6)) < .00001
-    for hz in (30,60,120):
+    for hz in (30,60,120,144):
         room = SixLaneTrap()
         room.x,room.z,room.vz = 2.,6.-.01,WALK_SPEED
         room.advance(1/hz,forward=1)
@@ -54,7 +54,7 @@ def check_swept_contacts():
     assert not capsule_hit((-3.,4.,0.),(3.,4.,0.)), 'vertical separation must matter'
     assert capsule_hit((1.70,.85,0.),(1.70,.85,0.))
     assert not capsule_hit((1.72,.85,0.),(1.72,.85,0.))
-    for hz in (30,60,120):
+    for hz in (30,60,120,144):
         # Both adjacent rows can hit at their shared z=6 boundary.
         for lane in (0,1):
             room = SixLaneTrap()
@@ -85,7 +85,7 @@ def check_swept_contacts():
         room.z = 0.
         room.advance(1/hz)
         assert not room.ball_touching
-    print('PASS: 30/60/120 Hz capsule height/radius, either shared-boundary row, fast crossing and offstage-wrap CCD.')
+    print('PASS: 30/60/120/144 Hz capsule height/radius, either shared-boundary row, fast crossing and offstage-wrap CCD.')
 
 
 def walk_after_wait(hz, wait, x=0.):
@@ -109,7 +109,7 @@ def walk_after_wait(hz, wait, x=0.):
 def check_walking_windows():
     ticks = range(ceil(10*CYCLE_SECONDS))
     common = set(ticks)
-    for hz in (30,60,120):
+    for hz in (30,60,120,144):
         safe = {tick for tick in ticks if walk_after_wait(hz,tick/10)[0]}
         common &= safe
         ok,room = walk_after_wait(hz,.5)
@@ -125,7 +125,7 @@ def check_walking_windows():
         current = current+1 if tick in common else 0
         longest = max(longest,current)
     assert set(range(21)) <= common and (longest-1)*.1 >= 2., sorted(common)
-    print(f'PASS: whole-period .1s wait scan has a common {(longest-1)*.1:.1f}s continuous walking window across all three rates.')
+    print(f'PASS: whole-period .1s wait scan has a common {(longest-1)*.1:.1f}s continuous walking window across all four rates.')
 
 
 def run():

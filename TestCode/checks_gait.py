@@ -4,7 +4,7 @@ from SourceCode.maze_model import Game, COLS, ROWS, DIRECTIONS, PHASE_SECONDS
 from SourceCode.maze_model import WALK_CYCLE_PX, RUN_CYCLE_PX, WALK_SPEED, RUN_SPEED, project
 
 
-SCHEDULES = ([1/30]*30, [1/60]*60, [1/120]*120,
+SCHEDULES = ([1/30]*30, [1/60]*60, [1/120]*120, [1/144]*144,
              [1/120, 1/40, 1/60, 1/20]*10)
 
 
@@ -167,7 +167,7 @@ def check_gait():
         assert game.state == 'explore' and gait(player) == stopped
         assert player.screen_facing == 'n'
     assert gait(Game().player) == (0., 0.)
-    print('PASS: distance gait across 8 directions and 30/60/120/variable dt; partial/full collision, release, map, state changes, relocation and trap teleports.')
+    print('PASS: distance gait across 8 directions and 30/60/120/144/variable dt; partial/full collision, release, map, state changes, relocation and trap teleports.')
 
 
 def check_clip_metadata():

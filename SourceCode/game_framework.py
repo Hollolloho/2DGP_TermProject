@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import time
 from .window_input import disable_text_input
+from .frame_timing import FramePacer, advance_frame
 
 
 def run():
@@ -12,6 +13,7 @@ def run():
     layout = parser.add_mutually_exclusive_group()
     layout.add_argument('--seed', type=int, default=117)
     layout.add_argument('--test-course', action='store_true', help='Play the repeatable trap and puzzle course')
+    parser.add_argument('--no-vsync',action='store_true',help='Use the 144 FPS software pacer instead of display VSync')
     parser.add_argument('--smoke', action='store_true', help='Test input and export frames headlessly')
     parser.add_argument('--overview', action='store_true', help='Start in full-view mode')
     parser.add_argument('--trap-preview', action='store_true', help='Start in the trap room')
@@ -31,7 +33,7 @@ def run():
 
     project = Path(__file__).resolve().parents[1]
     width, height = LW * SCALE, LH * SCALE
-    p.open_canvas(width, height, sync=not args.smoke)
+    p.open_canvas(width, height, sync=not (args.smoke or args.no_vsync))
     disable_text_input(p)
     mode = None
     try:
@@ -73,7 +75,9 @@ def show_school_credit(p, project, width, height):
     destination = p.SDL_Rect((width-credit.w)//2, (height-credit.h)//2, credit.w, credit.h)
     event = p.SDL_Event()
     deadline = None
+    pacer = FramePacer(p)
     while True:
+        frame_started = time.perf_counter()
         skip = False
         # 전환 전에 현재 입력을 모두 소비해 클릭이 게임의 공격으로 이어지지 않게 한다.
         while p.SDL_PollEvent(ctypes.byref(event)):
@@ -95,22 +99,25 @@ def show_school_credit(p, project, width, height):
         p.SDL_RenderPresent(p.renderer)
         if deadline is None:
             deadline = time.perf_counter() + 2.0
-        p.delay(.01)
+        pacer.wait(frame_started)
 
 
 def run_loop(mode, p):
+    pacer = FramePacer(p)
     previous = time.perf_counter()
     next_status = 0
     while mode.running:
         now = time.perf_counter()
-        dt = min(.05, now - previous)
+        dt = max(0., now - previous)
         previous = now
 
         mode.handle_events()
-        mode.update(dt)
+        if not mode.running:
+            break
+        advance_frame(mode.update,dt)
         mode.render(dt)
 
         if now >= next_status:
             mode.save_status()
             next_status = now + 1
-        p.delay(.002)
+        pacer.wait(now)
