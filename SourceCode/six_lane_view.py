@@ -35,6 +35,7 @@ class SixLaneView:
         root = Path(__file__).resolve().parents[1]
         self.images = {}
         self.lane_inlays = {}
+        self.row_meshes = {}
         for name, path in (
                 ('wall', 'sprite/wall/materials/base_a.png'),
                 ('floor', 'sprite/surfaces/materials/floor_flagstone.png'),
@@ -167,37 +168,46 @@ class SixLaneView:
         shade = max(.53, math.exp(-.016*abs((start+end)/2-room.z)))
         floor_tint = tuple(round(c*shade) for c in (214, 207, 185))
         ceiling = 4.8
-        floors, walls = [], []
-        # Split on every terrain crease and UV fold. Extra depth slices limit
-        # affine texture distortion on the foreground floor in SDL_RenderGeometry.
-        depths = {start, end, start+.75, start+1.5, start+2.25}
-        depths.update(z for z in (8.,16.) if start < z < end)
-        if lane is not None:
-            depths.update((start+BEVEL_DEPTH, end-BEVEL_DEPTH))
-        depths = sorted(depths)
+        signature = (start,end,floor_tint,
+                     tuple(round(c*shade) for c in (139,132,113)),
+                     tuple(round(c*shade) for c in (167,155,131)))
+        cached = self.row_meshes.get(index)
+        if cached is None or cached[0] != signature:
+            floors, walls = [], []
+            # Split on every terrain crease and UV fold. Extra depth slices limit
+            # affine texture distortion on the foreground floor in SDL_RenderGeometry.
+            depths = {start, end, start+.75, start+1.5, start+2.25}
+            depths.update(z for z in (8.,16.) if start < z < end)
+            if lane is not None:
+                depths.update((start+BEVEL_DEPTH, end-BEVEL_DEPTH))
+            depths = sorted(depths)
+            for za, zb in zip(depths, depths[1:]):
+                edges = []
+                for z in (za, zb):
+                    wedge = connection_width(lane, z)
+                    edges.append((-HALF_WIDTH, -2.55, -wedge, wedge, 2.55, HALF_WIDTH))
+                for left_a,right_a,left_b,right_b in zip(edges[0],edges[0][1:],edges[1],edges[1][1:]):
+                    corners = ((left_a,za),(right_a,za),(right_b,zb),(left_b,zb))
+                    points = [(x,row_height(lane,x,z),z) for x,z in corners]
+                    floors.append((points, floor_tint))
+            # Render the bedrock beneath the side ports at the same slope as the floor.
+            for side in (-1, 1):
+                walls.extend(self.side_wall(lane,start,end,side,shade))
+            cached = (signature,depths,self.quad_mesh(floors,self.floor_uv),
+                      self.quad_mesh(walls),self.quad_mesh([
+                          ([(-HALF_WIDTH,ceiling,start),(HALF_WIDTH,ceiling,start),
+                            (HALF_WIDTH,ceiling,end),(-HALF_WIDTH,ceiling,end)],(80,79,69))]))
+            self.row_meshes[index] = cached
+        _,depths,floor_mesh,wall_mesh,ceiling_mesh = cached
         if lane is not None:
             self.ports(room,lane,depths)
-        for za, zb in zip(depths, depths[1:]):
-            edges = []
-            for z in (za, zb):
-                wedge = connection_width(lane, z)
-                edges.append((-HALF_WIDTH, -2.55, -wedge, wedge, 2.55, HALF_WIDTH))
-            for left_a,right_a,left_b,right_b in zip(edges[0],edges[0][1:],edges[1],edges[1][1:]):
-                corners = ((left_a,za),(right_a,za),(right_b,zb),(left_b,zb))
-                points = [(x,row_height(lane,x,z),z) for x,z in corners]
-                floors.append((points, floor_tint))
-        # Render the bedrock beneath the side ports at the same slope as the floor.
-        for side in (-1, 1):
-            walls.extend(self.side_wall(lane,start,end,side,shade))
-        self.quads(room, 'floor', floors, self.floor_uv)
+        self.last_triangles += self.rock.submit(room,self.images['floor'].texture,*floor_mesh)
         if lane is not None:
             if lane not in self.lane_inlays:
                 self.lane_inlays[lane]=self.inlay_mesh(lane,(start+end)/2)
             self.last_triangles+=self.rock.submit(room,None,*self.lane_inlays[lane])
-        self.quads(room, 'wall', walls)
-        self.quads(room, 'ceiling', [
-            ([(-HALF_WIDTH,ceiling,start), (HALF_WIDTH,ceiling,start),
-              (HALF_WIDTH,ceiling,end), (-HALF_WIDTH,ceiling,end)], (80,79,69))])
+        self.last_triangles += self.rock.submit(room,self.images['wall'].texture,*wall_mesh)
+        self.last_triangles += self.rock.submit(room,self.images['ceiling'].texture,*ceiling_mesh)
 
     @staticmethod
     def inlay_mesh(lane,center_z):
