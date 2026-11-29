@@ -25,21 +25,15 @@ def run():
     g=arena();g.guard_hp=0
     advance_frame(g.update,120.)
     assert math.isclose(g.time,.25) and g.phase == 0
-    # A renderer with real VSync supplies its own pacing.
-    pacer=object.__new__(FramePacer);pacer.vsync=True
-    with patch('SourceCode.frame_timing.time.perf_counter',side_effect=AssertionError('extra VSync delay')):
+    pacer=FramePacer()
+    with patch('SourceCode.frame_timing.time.perf_counter',return_value=.001), patch('SourceCode.frame_timing.time.sleep') as sleep:
         pacer.wait(0.)
-    class SDL:
-        def __init__(self):self.delays=[]
-        def SDL_Delay(self,ms):self.delays.append(ms)
-    pacer.sdl=SDL();pacer.vsync=False;pacer.next_frame=None
-    with patch('SourceCode.frame_timing.time.perf_counter',return_value=.001):
+        sleep.assert_called_once()
+        assert math.isclose(sleep.call_args.args[0],1/144-.001)
+    with patch('SourceCode.frame_timing.time.perf_counter',return_value=.02), patch('SourceCode.frame_timing.time.sleep') as sleep:
         pacer.wait(0.)
-    assert pacer.sdl.delays==[5]
-    with patch('SourceCode.frame_timing.time.perf_counter',return_value=.02):
-        pacer.wait(0.)
-    assert pacer.sdl.delays==[5]
-    print('PASS: 30/60/120/144Hz and 100/200ms frames conserve time/movement and the 450ms hit; 250ms catch-up limit after 120s suspension, VSync has no extra wait, unsynced pacing uses remaining budget.')
+        sleep.assert_not_called()
+    print('PASS: 30/60/120/144Hz and 100/200ms frames conserve time/movement and the 450ms hit; 250ms catch-up limit after 120s suspension, 144Hz pacing uses high-resolution sleep for the remaining budget.')
 
 
 if __name__=='__main__':

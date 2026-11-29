@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import time
 from .window_input import disable_text_input
-from .frame_timing import FramePacer, advance_frame
+from .frame_timing import FramePacer, advance_frame, open_unsynced_canvas
 
 
 def run():
@@ -13,7 +13,6 @@ def run():
     layout = parser.add_mutually_exclusive_group()
     layout.add_argument('--seed', type=int, default=117)
     layout.add_argument('--test-course', action='store_true', help='Play the repeatable trap and puzzle course')
-    parser.add_argument('--no-vsync',action='store_true',help='Use the 144 FPS software pacer instead of display VSync')
     parser.add_argument('--smoke', action='store_true', help='Test input and export frames headlessly')
     parser.add_argument('--overview', action='store_true', help='Start in full-view mode')
     parser.add_argument('--trap-preview', action='store_true', help='Start in the trap room')
@@ -33,7 +32,7 @@ def run():
 
     project = Path(__file__).resolve().parents[1]
     width, height = LW * SCALE, LH * SCALE
-    p.open_canvas(width, height, sync=not (args.smoke or args.no_vsync))
+    open_unsynced_canvas(p, width, height)
     disable_text_input(p)
     mode = None
     try:
@@ -75,7 +74,7 @@ def show_school_credit(p, project, width, height):
     destination = p.SDL_Rect((width-credit.w)//2, (height-credit.h)//2, credit.w, credit.h)
     event = p.SDL_Event()
     deadline = None
-    pacer = FramePacer(p)
+    pacer = FramePacer()
     while True:
         frame_started = time.perf_counter()
         skip = False
@@ -103,7 +102,7 @@ def show_school_credit(p, project, width, height):
 
 
 def run_loop(mode, p):
-    pacer = FramePacer(p)
+    pacer = FramePacer()
     previous = time.perf_counter()
     next_status = 0
     while mode.running:

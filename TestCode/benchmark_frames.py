@@ -1,7 +1,7 @@
 """Repeatable SDL scene fixtures. Reports draw+present and full CPU frame latency.
 
-Use --native for a separate hidden Windows window, --vsync for an explicitly
-synchronized run, and --software for the dummy software renderer. Fixture
+Use --native for a separate hidden Windows window and --software for the
+dummy software renderer. All runs force VSync off, including inherited hints. Fixture
 preparation and asset loading are excluded. Present includes deferred SDL work.
 Human input latency and visible-window VSync behavior require separate play.
 """
@@ -28,7 +28,7 @@ def summary(values):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--native',action='store_true')
-    parser.add_argument('--vsync',action='store_true')
+    parser.add_argument('--scenes',default='',help='Optional comma-separated scene names')
     parser.add_argument('--software',action='store_true')
     parser.add_argument('--samples',type=int,default=96)
     parser.add_argument('--sizes',default='1280x800,2560x1440')
@@ -39,7 +39,7 @@ def main():
     os.environ['SDL_AUDIODRIVER']='dummy'
     import pico2d.pico2d as p
     from SourceCode.play_mode import PlayMode
-    from SourceCode.frame_timing import FramePacer
+    from SourceCode.frame_timing import FramePacer, open_unsynced_canvas
     from SourceCode.maze_model import Game
     from SourceCode.six_lane_trap import SixLaneTrap
     from SourceCode.title_menu import show_title_menu
@@ -51,11 +51,11 @@ def main():
     def hidden(title,x,y,w,h,flags):
         return create(title,x,y,w,h,(flags & ~p.SDL_WINDOW_SHOWN)|p.SDL_WINDOW_HIDDEN)
     with patch.object(p,'SDL_CreateWindow',hidden):
-        p.open_canvas(*sizes[0],sync=args.vsync)
+        open_unsynced_canvas(p,*sizes[0])
     if not p.renderer:p.renderer=p.SDL_CreateRenderer(p.window,-1,p.SDL_RENDERER_SOFTWARE)
     assert p.renderer
     info=p.SDL_RendererInfo();p.SDL_GetRendererInfo(p.renderer,ctypes.byref(info))
-    report={'renderer':info.name.decode(),'flags':info.flags,'vsync_requested':args.vsync,
+    report={'renderer':info.name.decode(),'flags':info.flags,'vsync_requested':False,
             'hidden_window':True,'samples':args.samples,'results':{},
             'vsync_flag':bool(info.flags & p.SDL_RENDERER_PRESENTVSYNC),
             'measurement':'scripted fixture; full work is events+update+audio+draw+present; loop_frame adds pacing'}
@@ -63,18 +63,22 @@ def main():
     if p.SDL_GetCurrentDisplayMode(0,ctypes.byref(display)) == 0:
         report['desktop_mode']=[display.w,display.h,display.refresh_rate]
     report['internal_display']=[1280,800]
-    pacer=FramePacer(p)
+    pacer=FramePacer()
     mode=None;practice_view=None
     with TemporaryDirectory(prefix='frame-benchmark-') as output:
         try:
+            startup=time.perf_counter()
             mode=PlayMode(root,SimpleNamespace(seed=117,smoke=True,overview=False,trap_preview=False),
                           output=Path(output))
+            report['startup_ms']=round((time.perf_counter()-startup)*1000,3)
             def fresh():
                 mode.game=g=Game(117,player_clips=mode.view.player_catalog['clips'],test_course=True)
                 mode.release_input();g.player.torch=True;g.ui_time=10.
                 g.update_visibility()
                 return g
             def sample(name,render,update=lambda:None,events=lambda:None,*,audio=True):
+                if args.scenes and name.split('/')[-1] not in args.scenes.split(','):
+                    return
                 draw=[];whole=[];paced=[];first_frame=None
                 for frame in range(args.samples+8):
                     begin=time.perf_counter();events();update()
@@ -143,8 +147,9 @@ def main():
                     def update():
                         pose();mode.update(1/144);frame[0]+=1;pose()
                     sample(prefix+name,lambda:mode.view.draw(g,144),update,mode.handle_events)
-                    report['results'][prefix+name]['visible_stones']=len(mode.view.boulder_scene.visible_stones)
-                    report['results'][prefix+name]['triangles']=mode.view.boulder_scene.last_triangles
+                    if prefix+name in report['results']:
+                        report['results'][prefix+name]['visible_stones']=len(mode.view.boulder_scene.visible_stones)
+                        report['results'][prefix+name]['triangles']=mode.view.boulder_scene.last_triangles
                 practice_view=PracticeView(p,width,height)
                 for name,back in (('practice_front',False),('practice_rock',True),('practice_roll',True)):
                     g=Practice();g.release();g.time=9.;g.z=12.;g.ball_z=5.;g.ball_distance=8.
@@ -155,8 +160,10 @@ def main():
 
                 # Sample the real title/help/credit loops, retaining their pacing.
                 for name in ('title','help','credit'):
+                    if args.scenes and name not in args.scenes.split(','):
+                        continue
                     whole=[];draw=[];previous=None;drawing=None;count=0
-                    present,delay=p.SDL_RenderPresent,p.SDL_Delay
+                    present,wait=p.SDL_RenderPresent,FramePacer.wait
                     class Done(Exception):pass
                     def present_menu(renderer):
                         nonlocal previous,drawing,count
@@ -170,11 +177,11 @@ def main():
                                 event=p.SDL_Event();event.type=p.SDL_KEYDOWN;event.key.keysym.sym=key
                                 p.SDL_PushEvent(event)
                         if len(whole)>=args.samples:raise Done()
-                    def delay_menu(milliseconds):
+                    def wait_menu(pacer,started):
                         nonlocal drawing
-                        delay(milliseconds);drawing=time.perf_counter()
+                        wait(pacer,started);drawing=time.perf_counter()
                     try:
-                        with patch.object(p,'SDL_RenderPresent',present_menu),patch.object(p,'SDL_Delay',delay_menu):
+                        with patch.object(p,'SDL_RenderPresent',present_menu),patch.object(FramePacer,'wait',wait_menu):
                             if name=='credit':show_school_credit(p,root,width,height)
                             else:show_title_menu(root)
                     except Done:pass

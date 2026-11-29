@@ -88,7 +88,7 @@ def show_title_menu(project):
     event = p.SDL_Event()
     discard_startup_input()
     started = perf_counter()
-    pacer = FramePacer(p)
+    pacer = FramePacer()
 
     while True:
         frame_started = perf_counter()
