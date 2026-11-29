@@ -130,6 +130,7 @@ class PlayMode:
                     continue
                 self.held.add(key)
                 if key == p.SDLK_ESCAPE:
+                    previous = self.game.state
                     if self.game.map_open:
                         self.game.map_open = False
                         self.held.clear()
@@ -145,6 +146,8 @@ class PlayMode:
                             self.sync_mouse()
                     else:
                         self.running = False
+                    if previous != self.game.state:
+                        self.held.clear()
                 elif key == p.SDLK_f:
                     previous = self.game.state
                     self.game.interact()
