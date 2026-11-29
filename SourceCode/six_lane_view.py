@@ -17,11 +17,14 @@ from .six_lane_trap import (
 class SixLaneView:
     clip_to_view = True
 
-    def __init__(self, p, w, h, *, top=60, render_scale=None):
+    def __init__(self, p, w, h, *, top=60, render_scale=None, images=None):
         self.p = p
         info = p.SDL_RendererInfo()
         assert p.SDL_GetRendererInfo(p.renderer, ctypes.byref(info)) == 0
         self.software = bool(info.flags & p.SDL_RENDERER_SOFTWARE)
+        # Native SDL clips the viewport in the renderer. CPU side-plane
+        # clipping is only needed to bound the software rasterizer's work.
+        self.clip_to_view = self.software
         if render_scale is None:
             render_scale = 1. if info.flags & p.SDL_RENDERER_ACCELERATED else .75
         self.w, self.h = round(w*render_scale), round(h*render_scale)
@@ -42,7 +45,7 @@ class SixLaneView:
                 ('ceiling', 'sprite/surfaces/materials/ceiling_damp.png'),
                 ('stone', 'sprite/traps/boulder_volume_v2/stone_material.png'),
                 ('dust', 'sprite/traps/boulder_chase_v1/dust.png')):
-            image = p.load_image(str(root/path))
+            image = images[name] if images and name in images else p.load_image(str(root/path))
             p.SDL_SetTextureScaleMode(image.texture, p.SDL_ScaleModeLinear)
             p.SDL_SetTextureBlendMode(image.texture, p.SDL_BLENDMODE_BLEND if name == 'dust' else p.SDL_BLENDMODE_NONE)
             self.images[name] = image
@@ -69,7 +72,17 @@ class SixLaneView:
         }
         self.fracture_faces = {}
         self.port_meshes = {}
-        for level,(vertices, _) in self.meshes.items():
+        self.seam_meshes = {}
+        self.face_planes = {}
+        for level,(vertices, indices) in self.meshes.items():
+            planes = []
+            for i,j,k in indices:
+                a,b,c = vertices[i],vertices[j],vertices[k]
+                ux,uy,uz = (b[n]-a[n] for n in range(3))
+                vx,vy,vz = (c[n]-a[n] for n in range(3))
+                nx,ny,nz = uy*vz-uz*vy, uz*vx-ux*vz, ux*vy-uy*vx
+                planes.append((nx,ny,nz,nx*a[0]+ny*a[1]+nz*a[2]))
+            self.face_planes[level] = planes
             self.fracture_faces[level] = []
             for vertex in vertices:
                 nx,ny,nz = vertex[5:]
@@ -172,7 +185,14 @@ class SixLaneView:
                      tuple(round(c*shade) for c in (139,132,113)),
                      tuple(round(c*shade) for c in (167,155,131)))
         cached = self.row_meshes.get(index)
-        if cached is None or cached[0] != signature:
+        if cached is not None and cached[0] != signature:
+            # Geometry and UVs are fixed; walking only changes the rounded fog tint.
+            _,depths,(floor,fi),(walls,wi),ceiling_mesh = cached
+            floor = [(*v[:5],*floor_tint,255) for v in floor]
+            walls = [(*v[:5],*signature[3 if v[0] < 0 else 4],255) for v in walls]
+            cached = signature,depths,(floor,fi),(walls,wi),ceiling_mesh
+            self.row_meshes[index] = cached
+        if cached is None:
             floors, walls = [], []
             # Split on every terrain crease and UV fold. Extra depth slices limit
             # affine texture distortion on the foreground floor in SDL_RenderGeometry.
@@ -300,13 +320,18 @@ class SixLaneView:
                 ('floor',self.quad_mesh(floor,lambda x,z: self.floor_uv(2*lip-x,z)))]
 
     def seam(self, room, z, before, after):
+        key = z,before,after
+        if key in self.seam_meshes:
+            self.last_triangles += self.rock.submit(room,self.images['wall'].texture,*self.seam_meshes[key])
+            return
         width = max(connection_width(before, z), connection_width(after, z))
         faces = []
         for left, right in ((-HALF_WIDTH, -width), (width, HALF_WIDTH)):
             faces.append(([(left,row_height(before,left,z),z), (right,row_height(before,right,z),z),
                            (right,row_height(after,right,z),z), (left,row_height(after,left,z),z)],
                           (137,126,106)))
-        self.quads(room, 'wall', faces)
+        self.seam_meshes[key] = self.quad_mesh(faces)
+        self.last_triangles += self.rock.submit(room,self.images['wall'].texture,*self.seam_meshes[key])
 
     def end_wall(self, room):
         ceiling = 4.8
@@ -356,7 +381,7 @@ class SixLaneView:
         depth = math.hypot(stone.x-room.x,stone.z-room.z)
         level = 'near' if depth < 6 else 'middle' if depth < 12 else 'far'
         mesh, indices = self.meshes[level]
-        world, _, contact = sloped_rolled_pose(mesh, stone.radius, stone.distance,
+        world, centre_y, contact = sloped_rolled_pose(mesh, stone.radius, stone.distance,
                                                stone.x, stone.z, stone.slope, stone.direction)
         self.stone_contacts[stone.lane] = contact
         opacity = min(1.,max(0.,(ROLL_LIMIT-abs(stone.x))/.48))
@@ -374,8 +399,21 @@ class SixLaneView:
             ((rx+rw)/image.w,(ry+rh)/image.h), (rx/image.w,(ry+rh)/image.h)))]
         self.last_triangles += self.rock.submit(room, image.texture, vertices, ((0,1,2), (0,2,3)))
         fade = max(.60, math.exp(-.014*depth))
+        # Reject back faces in local space before lighting, projection and packing.
+        camera_x,camera_z,eye,_,_ = self.camera(room)
+        angle = -stone.direction*stone.distance/stone.radius
+        cosine,sine = math.cos(angle),math.sin(angle)
+        dx,dy,dz = camera_x-stone.x,eye-centre_y,camera_z-stone.z
+        lx,ly,lz = cosine*dx+sine*dy,-sine*dx+cosine*dy,dz
+        visible = [tri for tri,(nx,ny,nz,d) in zip(indices,self.face_planes[level])
+                   if nx*lx+ny*ly+nz*lz > d]
+        used = sorted({i for tri in visible for i in tri})
+        remap = {old:new for new,old in enumerate(used)}
+        indices = [tuple(remap[i] for i in tri) for tri in visible]
         vertices = []
-        for (x,y,z,u,v,nx,ny,nz),exposed in zip(world,self.fracture_faces[level]):
+        for index in used:
+            x,y,z,u,v,nx,ny,nz = world[index]
+            exposed = self.fracture_faces[level][index]
             diffuse = max(0., nx*self.light[0]+ny*self.light[1]+nz*self.light[2])
             fill = max(0., .8*nx+.36*ny+.44*nz)
             shade = min(1., .26+.63*diffuse+.13*fill+.095*exposed)*fade
@@ -383,7 +421,7 @@ class SixLaneView:
             vertices.append((x,y,z,u,v,round(246*shade),round((233+7*exposed)*shade),round((207+17*exposed)*shade),round(255*opacity)))
         if opacity < 1.:
             self.p.SDL_SetTextureBlendMode(self.rock.texture,self.p.SDL_BLENDMODE_BLEND)
-        self.last_triangles += self.rock.submit(room, self.rock.texture, vertices, indices, cull=True)
+        self.last_triangles += self.rock.submit(room, self.rock.texture, vertices, indices)
         if opacity < 1.:
             self.p.SDL_SetTextureBlendMode(self.rock.texture,self.p.SDL_BLENDMODE_NONE)
         self.visible_stones.append(stone.lane)

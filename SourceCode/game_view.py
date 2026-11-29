@@ -79,7 +79,11 @@ class View:
         self.display = self.target(LW*SCALE, LH*SCALE)
         self.display_ready = False
         self.corridor = Corridor(self)
-        self.boulder_scene = None
+        # Share opaque stone textures and prepare the room before the game loop.
+        # Entering C no longer decodes six large PNGs in a visible frame.
+        from .six_lane_view import SixLaneView
+        self.boulder_scene = SixLaneView(p, LW*SCALE, LH*SCALE, top=30*SCALE,
+            images={name:self.images['raw_'+name] for name in ('wall','floor','ceiling')})
         self.connection_pointer = None
         self.choice_focus, self.choice_hover = 0, None
         self.origin, self.world_scale = (0, 0), 1
