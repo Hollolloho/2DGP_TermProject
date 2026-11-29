@@ -31,7 +31,9 @@ NE_PREVIOUS_PACK = Path('sprite/quarter/player_explorer_field_ne_v3')
 SW_PACK = Path('sprite/quarter/player_explorer_field_sw_omni_v1')
 EAST_PACK = Path('sprite/quarter/player_explorer_field_east_base_v3')
 EAST_PREVIOUS_PACK = Path('sprite/quarter/player_explorer_field_east_base_v2')
-FIELD_EAST = '--field-east' in sys.argv
+WEST_PACK = Path('sprite/quarter/player_explorer_field_west_v1')
+FIELD_WEST = '--field-west' in sys.argv
+FIELD_EAST = FIELD_WEST or '--field-east' in sys.argv
 FIELD_SW = FIELD_EAST or '--field-sw' in sys.argv
 FIELD_NE = FIELD_SW or '--field-ne' in sys.argv
 FIELD_SE = FIELD_NE or '--field-se' in sys.argv
@@ -52,6 +54,12 @@ KEYS = {p.SDLK_w: (-1, 0), p.SDLK_a: (0, 1),
         p.SDLK_s: (1, 0), p.SDLK_d: (0, -1)}
 FACES = {p.SDLK_w: 'nw', p.SDLK_a: 'sw', p.SDLK_s: 'se', p.SDLK_d: 'ne'}
 EAST_KEYS = (p.SDLK_s, p.SDLK_d)
+WEST_KEYS = (p.SDLK_w, p.SDLK_a)
+HORIZONTAL_ARROWS = {p.SDLK_RIGHT: (1, -1)} if FIELD_EAST else {}
+HORIZONTAL_FACINGS = {(1, -1): 'e'} if FIELD_EAST else {}
+if FIELD_WEST:
+    HORIZONTAL_ARROWS[p.SDLK_LEFT] = (-1, 1)
+    HORIZONTAL_FACINGS[(-1, 1)] = 'w'
 TITLE = b'Walk MVP - NW NE 16 - Flat Ground Review'
 
 
@@ -150,6 +158,11 @@ class ReviewView(View):
                 self.se_idles[variant] = self.se_idles['field-sw']
                 self.ne_idles[variant] = self.ne_idles['field-sw']
                 self.sw_idles[variant] = self.sw_idles['field-sw']
+        if FIELD_WEST:
+            west = self.field_clip(WEST_PACK, 'walk', 'w', 'review-field-west')
+            self.west_idle = self.field_clip(WEST_PACK, 'idle', 'w', 'review-field-west-idle')
+            for variant in (COMPARISON_VARIANT, DEFAULT_VARIANT):
+                self.variants[variant]['walk-w'] = west
         self.variant = 'after'
         self.authored_pace = True
         self.playback_rate = 1.
@@ -176,6 +189,8 @@ class ReviewView(View):
             self.player_catalog['clips']['idle-sw'] = self.sw_idles[name]
         if FIELD_EAST:
             self.player_catalog['clips']['idle-e'] = self.east_idles[name]
+        if FIELD_WEST:
+            self.player_catalog['clips']['idle-w'] = self.west_idle
 
     def set_pace(self, authored):
         self.authored_pace = authored
@@ -197,6 +212,8 @@ class ReviewView(View):
                     self.variants[name]['walk-sw']['cycle_distance_px'] = distance
                 if FIELD_EAST:
                     self.variants[name]['walk-e']['cycle_distance_px'] = distance
+                if FIELD_WEST:
+                    self.variants[name]['walk-w']['cycle_distance_px'] = distance
 
     def walk_period(self, facing):
         return self.player_catalog['clips']['walk-'+facing]['cycle_distance_px']/WALK_SPEED
@@ -220,6 +237,7 @@ class ReviewView(View):
         state = 'Walk' if game.player.state == 'walk' else 'Idle'
         if FIELD_EAST:
             label = {'E': '탐험가 3시' if self.variant == DEFAULT_VARIANT else '기존 3시',
+                     'W': '탐험가 9시' if FIELD_WEST else '기존 9시',
                      'SW': '탐험가 A 영상', 'NW': '탐험가 W v2',
                      'SE': '탐험가 S v4', 'NE': '탐험가 D 영상'}.get(face, '기존')
         elif FIELD_SW:
@@ -243,7 +261,8 @@ class ReviewView(View):
                   f' · 표시 {self.actual_fps:.0f}FPS', 24, 44, tone)
         comparison_key = ('Tab A 전후 비교' if FIELD_SW else 'Tab D 전후 비교' if FIELD_NE else
                           'Tab S 전후 비교' if FIELD_SE else 'Tab 전후 비교')
-        controls = ('→ 또는 S+D 3시  |  WASD 대각  |  Tab 전후 비교' if FIELD_EAST else
+        controls = ('←/W+A 9시  →/S+D 3시  |  Tab 3시 비교' if FIELD_WEST else
+                    '→ 또는 S+D 3시  |  WASD 대각  |  Tab 전후 비교' if FIELD_EAST else
                     'W 북서  A 남서  S 남동  D 북동  |  '+comparison_key)
         self.text(controls, 24, 65, tone)
         pace_keys = ('1 영상 동기 / 2 접지 동기' if FIELD_SE
@@ -278,8 +297,10 @@ class FlatReview:
         self.held.clear()
         player = self.game.player
         player.x, player.y = COLS/2, ROWS/2
-        player.direction = 3 if FIELD_EAST else 0 if FIELD_SW else 3 if FIELD_NE else 2 if FIELD_SE else 1 if VIDEO_NW else 3
-        player.screen_facing = 'e' if FIELD_EAST else DIAGONAL_FACINGS[player.direction]
+        player.direction = (0 if FIELD_WEST else 3 if FIELD_EAST else 0 if FIELD_SW else
+                            3 if FIELD_NE else 2 if FIELD_SE else 1 if VIDEO_NW else 3)
+        player.screen_facing = ('w' if FIELD_WEST else 'e' if FIELD_EAST else
+                                DIAGONAL_FACINGS[player.direction])
         player.gait_phase = 0.
         player.rest()
         self.view.camera_game = None
@@ -309,14 +330,12 @@ class FlatReview:
                     self.held.remove(key)
             elif event.type == p.SDL_KEYDOWN and not event.key.repeat:
                 key = event.key.keysym.sym
-                if key in KEYS or (FIELD_EAST and key == p.SDLK_RIGHT):
+                if key in KEYS or key in HORIZONTAL_ARROWS:
                     if key not in self.held:
                         self.held.append(key)
                     if self.paused:
-                        if FIELD_EAST and self.movement_keys() == (1, -1):
-                            self.game.player.screen_facing = 'e'
-                        else:
-                            self.game.player.screen_facing = FACES[key]
+                        facing = HORIZONTAL_FACINGS.get(self.movement_keys(), FACES.get(key))
+                        self.game.player.screen_facing = facing
                 elif key == p.SDLK_ESCAPE:
                     self.running = False
                 elif key == p.SDLK_r:
@@ -336,8 +355,9 @@ class FlatReview:
 
     def movement_keys(self):
         if FIELD_EAST:
-            if p.SDLK_RIGHT in self.held:
-                return (1, -1)
+            for key in reversed(self.held):
+                if key in HORIZONTAL_ARROWS:
+                    return HORIZONTAL_ARROWS[key]
             return tuple(sum(KEYS[key][axis] for key in self.held) for axis in (0, 1))
         return KEYS[self.held[-1]] if self.held else (0, 0)
 
@@ -346,8 +366,9 @@ class FlatReview:
             self.game.phase_time = 0.
             movement = self.movement_keys()
             player = self.game.player
-            if FIELD_EAST and player.state == 'idle' and movement == (1, -1):
-                clip = self.view.variants[self.view.variant]['walk-e']
+            facing = HORIZONTAL_FACINGS.get(movement)
+            if player.state == 'idle' and facing:
+                clip = self.view.variants[self.view.variant]['walk-'+facing]
                 entry = clip.get('idle_entry_frames')
                 if entry:
                     count = len(clip['frames'])
@@ -379,6 +400,8 @@ def check(mode):
     inputs = [((key,), face) for key, face in FACES.items()]
     if FIELD_EAST:
         inputs.append((EAST_KEYS, 'e'))
+    if FIELD_WEST:
+        inputs.append((WEST_KEYS, 'w'))
     for variant in (COMPARISON_VARIANT, DEFAULT_VARIANT):
         mode.view.set_variant(variant)
         for authored in (True, False):
@@ -392,6 +415,8 @@ def check(mode):
                     sync_faces.add('sw')
                 if FIELD_EAST:
                     sync_faces.add('e')
+                if FIELD_WEST:
+                    sync_faces.add('w')
                 for keys, face in inputs:
                     if face not in sync_faces:
                         continue
@@ -447,6 +472,8 @@ def check(mode):
                         expected_idle = 'review-field-sw-idle'
                     elif face == 'e' and FIELD_EAST:
                         expected_idle = f'review-{variant}-idle'
+                    elif face == 'w' and FIELD_WEST:
+                        expected_idle = 'review-field-west-idle'
                     assert clip['review_texture'] == expected_idle
                     mode.held = list(keys)
                     mode.update(.001)
@@ -486,15 +513,22 @@ def check(mode):
         if FIELD_EAST:
             assert sum(b[action]['durations_ms']) == 321
             assert b[action]['idle_entry_frames'] == [4, 12]
+        if FIELD_WEST:
+            for key in ('durations_ms', 'frames', 'idle_entry_frames'):
+                assert b['walk-w'][key] == b['walk-e'][key]
         for key in ('cycle_distance_px', 'step_events', 'phase_offset_frames'):
             assert a[action][key] == b[action][key]
         assert b[action]['cycle_distance_px'] == b['walk-nw']['cycle_distance_px']
-        group = 'W/A/S/D/S+D' if FIELD_EAST else 'W/A/S/D' if FIELD_SW else 'W/S/D' if FIELD_NE else 'W/S'
+        group = ('W/A/S/D/S+D/W+A' if FIELD_WEST else 'W/A/S/D/S+D' if FIELD_EAST else
+                 'W/A/S/D' if FIELD_SW else 'W/S/D' if FIELD_NE else 'W/S')
         print(f'PASS: {group} advance at the same cadence for 3 loops in both pace modes.')
     mode.view.set_variant(DEFAULT_VARIANT)
     if FIELD_EAST:
         mode.view.set_pace(False)
-        for keys in (EAST_KEYS, (p.SDLK_RIGHT,)):
+        starts = [(EAST_KEYS, 'e', 1), ((p.SDLK_RIGHT,), 'e', 1)]
+        if FIELD_WEST:
+            starts.extend([(WEST_KEYS, 'w', -1), ((p.SDLK_LEFT,), 'w', -1)])
+        for keys, facing, sign in starts:
             for phase, entry in ((0., 4), (.34, 4), (.59, 12), (.95, 12)):
                 mode.reset()
                 player = mode.game.player
@@ -503,25 +537,26 @@ def check(mode):
                 mode.held = list(keys)
                 mode.update(1/30)
                 clip, index = mode.view.player_pose(mode.game)
-                assert clip['direction'] == 'e' and index == entry+1
-                assert math.isclose(player.gait_phase, entry/16+1/(30*mode.view.walk_period('e')), abs_tol=1e-8)
+                assert clip['direction'] == facing and index == entry+1
+                assert math.isclose(player.gait_phase, entry/16+1/(30*mode.view.walk_period(facing)), abs_tol=1e-8)
                 end = project(player.x, player.y)
-                assert math.isclose(end[0]-initial[0], WALK_SPEED/30, abs_tol=1e-8)
+                assert math.isclose(end[0]-initial[0], sign*WALK_SPEED/30, abs_tol=1e-8)
                 assert math.isclose(end[1], initial[1], abs_tol=1e-8)
-        print('PASS: east restarts select a passing pose with S+D or Right, at the same movement speed.')
+        print('PASS: horizontal restarts select a passing pose with the chord or arrow key.')
     mode.reset()
     mode.view.draw(mode.game)
     mode.game.ui_time += 1.
     mode.view.draw(mode.game)
     if VIDEO_NW:
         review_key = p.SDLK_a if FIELD_SW else p.SDLK_d if FIELD_NE else p.SDLK_s if FIELD_SE else p.SDLK_w
-        mode.held = list(EAST_KEYS) if FIELD_EAST else [review_key]
+        mode.held = list(WEST_KEYS if FIELD_WEST else EAST_KEYS) if FIELD_EAST else [review_key]
         mode.update(.001)
         mode.view.draw(mode.game)
         mode.held.clear()
         mode.update(.001)
         mode.view.draw(mode.game)
-        selected = 'S+D' if FIELD_EAST else {p.SDLK_a: 'A', p.SDLK_d: 'D', p.SDLK_s: 'S', p.SDLK_w: 'W'}[review_key]
+        selected = ('W+A' if FIELD_WEST else 'S+D' if FIELD_EAST else
+                    {p.SDLK_a: 'A', p.SDLK_d: 'D', p.SDLK_s: 'S', p.SDLK_w: 'W'}[review_key])
         print(f'PASS: {selected} Idle and Walk render, including stop and restart.')
     print(f'PASS: {cadence} cadence cases x3 loops, {restarts} restarts, '
           f'{turns} turns; {len(inputs)} input directions; speed {WALK_SPEED:.6f}px/s.')
@@ -537,7 +572,8 @@ def main():
             p.renderer = p.SDL_CreateRenderer(p.window, -1, p.SDL_RENDERER_SOFTWARE)
         assert p.renderer, p.SDL_GetError()
         p.print_fps = lambda: None
-        title = b'Explorer East Idle + Walk - Flat Ground Review' if FIELD_EAST else (
+        title = b'Explorer West Idle + Walk - Flat Ground Review' if FIELD_WEST else (
+            b'Explorer East Idle + Walk - Flat Ground Review' if FIELD_EAST else
             b'Explorer A Omni Idle + Walk - Flat Ground Review' if FIELD_SW else
             b'Explorer D Omni Idle + Walk - Flat Ground Review' if FIELD_NE else
             b'Explorer S v4 Idle + Walk - Flat Ground Review' if FIELD_SE else
@@ -560,6 +596,8 @@ def main():
                      'field': 'Explorer W Idle + Walk (16 frames)',
                      'video': 'W NW video Idle + Walk (16 frames)',
                      'after': 'Walk MVP NW/NE16'}[DEFAULT_VARIANT]
+            if FIELD_WEST:
+                label = 'Explorer West Idle + Walk (16 frames)'
             print(f'{label} ready. WASD/Tab/F3/Space/[ ].', flush=True)
             run_loop(mode, p)
     finally:

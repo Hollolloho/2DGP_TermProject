@@ -1,0 +1,42 @@
+{
+  "schema": "explorer.walk.pico2d.v1",
+  "frame_size": [
+    64,
+    64
+  ],
+  "pivot": [
+    32,
+    54
+  ],
+  "sampling": "nearest",
+  "image": "idle.png",
+  "sheet_size": [
+    64,
+    64
+  ],
+  "source": {
+    "mirror_of": "../player_explorer_field_east_base_v3/idle.png",
+    "mirror_x": 32,
+    "art": "Per-cell horizontal mirror of the approved east-facing sprites."
+  },
+  "clips": {
+    "idle-w": {
+      "direction": "w",
+      "frames": [
+        {
+          "rect": [
+            0,
+            0,
+            64,
+            64
+          ]
+        }
+      ],
+      "durations_ms": [
+        1000
+      ],
+      "loop": true,
+      "still_frame": 0
+    }
+  }
+}
