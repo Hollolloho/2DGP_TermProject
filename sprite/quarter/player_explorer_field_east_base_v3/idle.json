@@ -1,0 +1,43 @@
+{
+  "schema": "explorer.walk.pico2d.v1",
+  "frame_size": [
+    64,
+    64
+  ],
+  "pivot": [
+    32,
+    54
+  ],
+  "sampling": "nearest",
+  "image": "idle.png",
+  "sheet_size": [
+    64,
+    64
+  ],
+  "source": {
+    "visual_reference": "../player_explorer_field_se_v4/idle.png",
+    "pose_reference": "../player_explorer_field_east_base_v1/walk.png",
+    "art": "New ImageGen idle derived from frame 04 style at fixed scale and ground pivot.",
+    "previous_pack": "../player_explorer_field_east_base_v2"
+  },
+  "clips": {
+    "idle-e": {
+      "direction": "e",
+      "frames": [
+        {
+          "rect": [
+            0,
+            0,
+            64,
+            64
+          ]
+        }
+      ],
+      "durations_ms": [
+        1000
+      ],
+      "loop": true,
+      "still_frame": 0
+    }
+  }
+}

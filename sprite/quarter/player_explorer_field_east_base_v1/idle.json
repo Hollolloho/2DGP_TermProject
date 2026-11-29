@@ -1,0 +1,46 @@
+{
+  "schema": "explorer.walk.pico2d.v1",
+  "frame_size": [
+    64,
+    64
+  ],
+  "pivot": [
+    32,
+    54
+  ],
+  "sampling": "nearest",
+  "image": "idle.png",
+  "sheet_size": [
+    64,
+    64
+  ],
+  "source": {
+    "visual_reference": "../player_explorer_field_se_v4/idle.png",
+    "motion_reference": "../player_explorer_video_walk_v1/walk.png",
+    "motion_reference_frames": [
+      6,
+      18
+    ],
+    "art": "New ImageGen east idle in the original motion proportions with the revised garment."
+  },
+  "clips": {
+    "idle-e": {
+      "direction": "e",
+      "frames": [
+        {
+          "rect": [
+            0,
+            0,
+            64,
+            64
+          ]
+        }
+      ],
+      "durations_ms": [
+        1000
+      ],
+      "loop": true,
+      "still_frame": 0
+    }
+  }
+}
