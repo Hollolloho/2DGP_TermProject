@@ -1,0 +1,32 @@
+FLARE Skeleton Mod - Skeletal Knight by VWolfdog, with Clint Bellanger
+https://opengameart.org/content/flare-skeleton-mod-skeletal-knight
+Source sprite sheet
+https://opengameart.org/sites/default/files/skeleton_knight.png
+
+Based on Skeleton Warrior, created by Clint Bellanger (C) 2009.
+https://opengameart.org/content/skeleton-warrior
+The base sprite post credits Misha's sword concept.
+https://opengameart.org/content/bastardsword001-concept
+
+OpenGameArt lists the Skeletal Knight download as CC BY 3.0. The Blender
+source credits the base model under CC BY-SA 3.0 or later, as recorded
+in guardian_v1/CREDITS.txt. The derivative PNG sheets and GIFs in this
+pack are distributed under CC BY-SA 3.0.
+https://creativecommons.org/licenses/by-sa/3.0/
+
+Changes for 2DGP
+Extracted four original direction rows and their eight locomotion poses.
+Removed black cast-shadow pixels, matched the existing guardian with a
+fixed scale and offset per direction, lifted midtones, and packed 64 px
+cells at foot pivot (32,54). The four idle cells are the existing
+guardian_v1 pixels. The attack uses the four original sword-swing poses
+and one adjacent pose for the return to idle. The 450 ms contact and
+500 ms locomotion cycle are timings for this project.
+
+Runtime catalog
+catalog.json references the combined guardian.png and keys idle_XX,
+walk_XX and attack_XX. Cells with overhangs use the same texture and the
+main cell's destination top-left plus each unscaled offset. Draw all
+parts before any other sprite so depth sorting stays consistent. The
+direction-only strips start with idle, eight walk cells and five attack
+cells. Any auxiliary overhang tiles follow those fourteen cells.

@@ -128,24 +128,48 @@ class Corridor(CorridorPlanes):
                           ('blade','sprite/traps/iron_blade.png')]:
             view.images[name]=view.load(path)
 
+    def draw_exit(self, game):
+        """A recessed stone opening, built at the existing exit plane."""
+        end = self.length-.025
+        front, back = end-.035, end+.18
+        shade = math.exp(-.065*abs(end-game.trap_progress*TRAP_LENGTH))
+        def color(rgb):
+            return tuple(round(channel*shade) for channel in rgb)
+        def face(name,z,left,right,bottom,top,tint,uv=UV):
+            self.quad(game,name,[(left,top,z),(right,top,z),
+                                (right,bottom,z),(left,bottom,z)],color(tint),uv)
+
+        # The dark interior lies behind the thick jambs and a flat lintel.
+        face(None,back,-.86,.86,0,2.50,(17,21,22))
+        face(None,back-.006,-.58,.58,0,2.18,(11,14,16))
+        for side in (-1,1):
+            left,right = sorted((side*.58,side*.85))
+            face('raw_wall',front+.014,left,right,0,2.50,(87,88,82))
+            for row in range(6):
+                bottom,top = row*2.50/6+.007,(row+1)*2.50/6-.007
+                tint = (163-row%2*9,161-row%2*8,148-row%2*7)
+                face('raw_wall',front,left,right,bottom,top,tint,
+                     ((.18,row/6),(.48,row/6),(.48,(row+1)/6),(.18,(row+1)/6)))
+            inner = side*.58
+            self.quad(game,'raw_wall',[(inner,2.18,front),(inner,2.18,back),
+                      (inner,0,back),(inner,0,front)],color((85,89,86)))
+        for left,right in ((-.86,-.29),(-.28,.28),(.29,.86)):
+            face('raw_wall',front-.004,left,right,2.18,2.50,(171,167,152),
+                 ((.1,0),(.75,0),(.75,.26),(.1,.26)))
+        self.quad(game,'raw_wall',[(-.58,2.18,front),(.58,2.18,front),
+                  (.58,2.18,back),(-.58,2.18,back)],color((69,74,73)))
+        self.quad(game,'raw_floor',[(-.58,.012,front),(.58,.012,front),
+                  (.58,.012,back),(-.58,.012,back)],color((159,153,137)))
+        # A restrained iron sill makes the crossing legible from the entrance.
+        face(None,front-.008,-.58,.58,.015,.055,(87,94,92))
+
     def draw(self,game):
         self.view.clear((12,14,16,255))
         self.view_axes=view_axes(game.trap_yaw)
         self.draw_planes(game)
         def panel(name,z,left,right,bottom,top,tint,uv=UV):
             self.quad(game,name,[(left,top,z),(right,top,z),(right,bottom,z),(left,bottom,z)],tint,uv)
-        # A bronze-stepped portal frames the same traversable exit.
-        end=self.length-.025
-        panel(None,end,-.77,.77,0,2.40,(38,39,52))
-        panel(None,end-.012,-.54,.54,0,2.17,(43,72,74))
-        for side in (-1,1):
-            l,r=sorted((side*.57,side*.71))
-            panel(None,end-.025,l,r,0,2.21,(174,132,84))
-            l,r=sorted((side*.53,side*.75))
-            panel(None,end-.03,l,r,2.10,2.25,(215,177,107))
-        panel(None,end-.035,-.77,.77,2.24,2.32,(200,157,98))
-        self.quad(game,None,[(-.76,2.34,end),(0,2.70,end),(.76,2.34,end)],(125,84,65))
-        self.quad(game,None,[(-.29,2.40,end-.04),(0,2.54,end-.04),(.29,2.40,end-.04)],(105,192,172))
+        self.draw_exit(game)
         camera_z=game.trap_progress*TRAP_LENGTH
         objects=[(z,None) for z in (3.2,6.4,9.6)]
         objects.extend((plane*TRAP_LENGTH,i) for i,plane in enumerate(TRAP_PLANES))

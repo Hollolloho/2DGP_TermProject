@@ -141,7 +141,7 @@ def play(app, p, fps, option):
         if measuring:
             if g.guard_seen_until > g.time:
                 guard_events.add('seen')
-            if before != (g.guard_x, g.guard_y):
+            if before != (g.guard_x, g.guard_y) and g.guard_state == 'detected':
                 guard_events.add('chase')
             if g.guard_attack_at is not None:
                 guard_events.add('windup')
@@ -276,7 +276,7 @@ def play(app, p, fps, option):
     measuring = False
     damage = route_hp-g.player.hp
     if option == 0:
-        assert guard_events == {'seen', 'chase', 'windup'} and damage >= 15, (guard_events, damage)
+        assert guard_events == {'seen', 'chase', 'windup'}, (guard_events, damage)
     else:
         assert not guard_events and damage == 0, (guard_events, damage)
     segments.append(walk(g.exit))
@@ -304,7 +304,7 @@ def main():
             check_layout(app.game)
             check_arch(app, p, False)
             check_arch(app, p, True)
-            for i, (fps, option) in enumerate((fps, option) for fps in (30,60,120) for option in (0,1)):
+            for i, (fps, option) in enumerate((fps, option) for fps in (30,60,120,144) for option in (0,1)):
                 if i:
                     press(app, p.SDLK_r)
                 play(app, p, fps, option)

@@ -34,6 +34,16 @@
   "collision": "Use existing Game.can_stand; art bounds are not a collider",
   "visual_body_height_approx_px": 48,
   "hurt_offset_policy": "visual-only short backstep; do not also apply to physics root; shadow follows visual root",
+  "locomotion_packs": {
+    "n": {"idle": "player_explorer_field_north_omni_v1", "walk": "player_explorer_field_north_omni_v1", "torch_mount": [37, 22]},
+    "ne": {"idle": "player_explorer_field_ne_omni_v1", "walk": "player_explorer_field_ne_omni_v1", "idle_entry_frames": [5, 13], "torch_mount": [27, 22]},
+    "e": {"idle": "player_explorer_field_east_base_v3", "walk": "player_explorer_field_east_base_v3", "torch_mount": [27, 23]},
+    "se": {"idle": "player_explorer_field_se_v4", "walk": "player_explorer_field_se_v4", "idle_entry_frames": [5, 13], "torch_mount": [26, 23]},
+    "s": {"idle": "player_explorer_field_south_omni_v1", "walk": "player_explorer_field_south_omni_v2", "torch_mount": [26, 23]},
+    "sw": {"idle": "player_explorer_field_sw_omni_v1", "walk": "player_explorer_field_sw_omni_v1", "idle_entry_frames": [4, 12], "torch_mount": [38, 23]},
+    "w": {"idle": "player_explorer_field_west_v1", "walk": "player_explorer_field_west_v1", "torch_mount": [37, 23]},
+    "nw": {"idle": "player_explorer_field_draft_v1", "walk": "player_explorer_field_nw_v2", "idle_entry_frames": [14, 6], "torch_mount": [38, 22]}
+  },
   "clips": {
     "idle-sw": {
       "state": "idle",

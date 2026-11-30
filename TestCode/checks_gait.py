@@ -4,7 +4,7 @@ from SourceCode.maze_model import Game, COLS, ROWS, DIRECTIONS, PHASE_SECONDS
 from SourceCode.maze_model import WALK_CYCLE_PX, RUN_CYCLE_PX, WALK_SPEED, RUN_SPEED, project
 
 
-SCHEDULES = ([1/30]*30, [1/60]*60, [1/120]*120,
+SCHEDULES = ([1/30]*30, [1/60]*60, [1/120]*120, [1/144]*144,
              [1/120, 1/40, 1/60, 1/20]*10)
 
 
@@ -29,8 +29,57 @@ def finish_shift(game):
         game.update(.05, 1, 1, True)
 
 
+def check_wall_graze():
+    game = room()
+    game.grid[11][16] = 1
+    player = game.player
+    for y, direction in ((10.84, -1), (12.16, 1)):
+        player.x, player.y = 15.74, y
+        assert game.move_straight(.1, direction*.1) == (.1, direction*.1)
+        assert game.can_stand(player.x, player.y)
+
+        # 같은 입력을 접촉 순간에서 나눠도 다음 틱에 걸리지 않는다.
+        player.x, player.y = 15.74, y
+        game.move_straight(.05, direction*.05)
+        assert game.can_stand(player.x, player.y)
+        assert game.move_straight(.05, direction*.05) == (.05, direction*.05)
+
+        # 모서리를 향해 조금 더 안쪽으로 들어가는 경로는 계속 막는다.
+        player.x, player.y = 15.74, y
+        moved, _ = game.move_straight(.1, direction*.09999)
+        assert 0 < moved < .05 and game.can_stand(player.x, player.y)
+
+
+def check_open_corner_entry():
+    # 실제 미궁의 (16, 3)은 열려 있지만 (16, 4)의 모서리가 어깨에 걸린다.
+    end = None
+    for hz in (20, 30, 60, 120):
+        game = Game(117)
+        player = game.player
+        player.x, player.y = 17.295, 3.876
+        assert not game.solid(16, 3) and game.solid(16, 4)
+        for _ in range(hz//5):
+            game.update(1/hz, -1, 0)
+            assert game.can_stand(player.x, player.y)
+            assert player.screen_facing == 'nw'
+        assert player.x < 17 and 3.78 < player.y < 3.80 and player.state == 'walk'
+        if end is None:
+            end = (player.x, player.y)
+        assert math.dist(end, (player.x, player.y)) < 1e-7
+        game.update(1/hz)
+        assert player.state == 'idle' and math.dist(end, (player.x, player.y)) < 1e-7
+
+    player.x, player.y = 17.295, 4.3
+    for _ in range(5):
+        game.update(.05, -1, 0)
+    assert player.x > 17.21 and player.y == 4.3 and player.state == 'idle'
+    print('PASS: seed 117 open corner clears under held W at 20/30/60/120 Hz; solid front wall still stops.')
+
+
 def check_gait():
     check_clip_metadata()
+    check_wall_graze()
+    check_open_corner_entry()
     for running, speed, cycle in ((False, WALK_SPEED, WALK_CYCLE_PX),
                                   (True, RUN_SPEED, RUN_CYCLE_PX)):
         for schedule in SCHEDULES:
@@ -118,7 +167,7 @@ def check_gait():
         assert game.state == 'explore' and gait(player) == stopped
         assert player.screen_facing == 'n'
     assert gait(Game().player) == (0., 0.)
-    print('PASS: distance gait across 8 directions and 30/60/120/variable dt; partial/full collision, release, map, state changes, relocation and trap teleports.')
+    print('PASS: distance gait across 8 directions and 30/60/120/144/variable dt; partial/full collision, release, map, state changes, relocation and trap teleports.')
 
 
 def check_clip_metadata():

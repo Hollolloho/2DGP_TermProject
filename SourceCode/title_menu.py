@@ -1,6 +1,7 @@
 """게임 시작 전 타이틀과 조작법 화면."""
 import ctypes
 from .window_input import disable_text_input
+from .frame_timing import FramePacer
 from time import perf_counter
 
 import pico2d.pico2d as p
@@ -87,8 +88,10 @@ def show_title_menu(project):
     event = p.SDL_Event()
     discard_startup_input()
     started = perf_counter()
+    pacer = FramePacer()
 
     while True:
+        frame_started = perf_counter()
         choice = None
         # 화면 전환을 고른 뒤 같은 입력 묶음은 소비하고, 창 닫기는 끝까지 처리한다.
         while p.SDL_PollEvent(ctypes.byref(event)):
@@ -163,4 +166,4 @@ def show_title_menu(project):
             text('↑ ↓ 이동    Enter 선택    Esc 종료', 86, 575, 20, MUTED)
 
         p.SDL_RenderPresent(p.renderer)
-        p.delay(.01)
+        pacer.wait(frame_started)

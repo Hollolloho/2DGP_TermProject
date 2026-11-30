@@ -1,5 +1,6 @@
 """Horizontal camera controls and world-space SDL triangle projection."""
 import ctypes
+from array import array
 import math
 
 
@@ -85,19 +86,34 @@ def submit_mesh(v,g,texture,vertices,indices,cull=False):
             codes.append(code)
             screen.append((px,py));packed.append(v.vertex.pack(px,py,r,green,b,alpha,u,t))
         else:screen.append(None);packed.append(None);codes.append(1)
-    output=[];count=0
+    output_indices=[];count=0
     for triangle in indices:
         i,j,k=triangle
         if codes[i] & codes[j] & codes[k]:
             continue
         mask = codes[i] | codes[j] | codes[k]
-        if not mask:
+        if mask and cull and not mask & 1:
+            # Facing is unchanged by side-plane clipping. Reject the back face
+            # before allocating and interpolating the clipped polygon.
             a,b,c=screen[i],screen[j],screen[k]
-            area=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
-            if (clip_view and abs(area)<1e-6) or (cull and area<=0):continue
-            output.extend(packed[i] for i in triangle);count+=1
+            if (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]) <= 0:
+                continue
+        if not mask:
+            if clip_view or cull:
+                a,b,c=screen[i],screen[j],screen[k]
+                area=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
+                if (clip_view and abs(area)<1e-6) or (cull and area<=0):continue
+            output_indices.extend(triangle);count+=1
             continue
         clipped=[camera[i] for i in triangle]
+        flat_color=clipped[0][5:]
+        if any(point[5:] != flat_color for point in clipped[1:]):
+            flat_color=None
+        # A stone wall or floor face has constant RGBA. Interpolate only its
+        # position and UV, retaining exactly the same clipped texture mapping.
+        if flat_color is not None:
+            clipped=[point[:5] for point in clipped]
+        attributes=5 if flat_color is not None else 9
         for bit, plane in enumerate(planes):
             if not clipped or not (mask & (1 << bit) or mask & 1):
                 continue
@@ -108,10 +124,13 @@ def submit_mesh(v,g,texture,vertices,indices,cull=False):
                     clipped.append(a)
                 if (da >= 0) != (db >= 0):
                     t=da/(da-db)
-                    clipped.append(tuple(a[i]+(b[i]-a[i])*t for i in range(9)))
+                    clipped.append(tuple(a[i]+(b[i]-a[i])*t for i in range(attributes)))
         if clip_view and v.software and texture and len(clipped) >= 4:
             # The SDL software rectangle fast path discards rotated UVs when
             # clipping yields a screen-aligned quad. Retain triangle sampling.
+            if flat_color is not None:
+                clipped=[(*point,*flat_color) for point in clipped]
+                flat_color=None
             point = clipped[0]
             clipped[0] = (*point[:5], round(point[5]) ^ 1, *point[6:])
         for i in range(1,len(clipped)-1):
@@ -120,12 +139,20 @@ def submit_mesh(v,g,texture,vertices,indices,cull=False):
             a,b,c=projected
             area=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
             if (clip_view and abs(area)<1e-6) or (cull and area<=0):continue
+            offset=len(packed)
             for (x,y),point in zip(projected,tri):
-                output.append(v.vertex.pack(x,y,*(round(max(0,min(255,value))) for value in point[5:]),point[3],point[4]))
+                color=flat_color if flat_color is not None else tuple(round(max(0,min(255,value))) for value in point[5:])
+                packed.append(v.vertex.pack(x,y,*color,point[3],point[4]))
+            output_indices.extend((offset,offset+1,offset+2))
             count+=1
-    if output:
-        raw=b''.join(output);buffer=ctypes.create_string_buffer(raw)
+    if output_indices:
+        # Shared vertices are projected and packed once. SDL preserves triangle
+        # order through the index buffer, including clipped alpha-blended faces.
+        raw=b''.join(point or bytes(v.vertex.size) for point in packed)
+        buffer=ctypes.create_string_buffer(raw)
         ptr=ctypes.cast(buffer,ctypes.POINTER(p.SDL_Vertex))
+        index_data=array('i',output_indices)
+        index_ptr=(ctypes.c_int*len(index_data)).from_buffer(index_data)
         p.SDL_SetRenderDrawBlendMode(p.renderer,p.SDL_BLENDMODE_BLEND)
-        assert p.SDL_RenderGeometry(p.renderer,texture,ptr,len(output),None,0)==0,p.SDL_GetError()
+        assert p.SDL_RenderGeometry(p.renderer,texture,ptr,len(packed),index_ptr,len(index_data))==0,p.SDL_GetError()
     return count

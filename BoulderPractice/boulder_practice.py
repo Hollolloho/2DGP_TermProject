@@ -511,7 +511,8 @@ def main():
     args=parser.parse_args()
     if args.smoke:os.environ['SDL_VIDEODRIVER']='dummy';os.environ['SDL_AUDIODRIVER']='dummy'
     import pico2d.pico2d as p
-    p.open_canvas(args.width,args.height,sync=not args.smoke)
+    from SourceCode.frame_timing import open_unsynced_canvas
+    open_unsynced_canvas(p,args.width,args.height)
     disable_text_input(p)
     if not p.renderer:p.renderer=p.SDL_CreateRenderer(p.window,-1,p.SDL_RENDERER_SOFTWARE)
     assert p.renderer,p.SDL_GetError()
@@ -523,17 +524,20 @@ def main():
     try:
         app=App(p,args.width,args.height,smoke=args.smoke)
         if args.smoke:smoke(app);return
+        from SourceCode.frame_timing import FramePacer, advance_frame
+        pacer=FramePacer()
         last=time.perf_counter();next_status=0;captured_launch=False
         while app.running:
-            now=time.perf_counter();dt=min(.05,now-last);last=now
+            now=time.perf_counter();dt=max(0.,now-last);last=now
             app.events()
-            app.update(dt)
+            if not app.running:break
+            advance_frame(app.update,dt)
             app.view.draw(app.g);p.SDL_RenderPresent(p.renderer)
             if now>=next_status:
                 app.status()
                 if not captured_launch:app.view.capture(OUTPUT/'launched.png');captured_launch=True
                 next_status=now+1
-            p.delay(.001)
+            pacer.wait(now)
     finally:
         if app:
             app.mouse.capture(False)

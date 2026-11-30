@@ -1,0 +1,41 @@
+{
+  "schema": "explorer.walk.pico2d.v1",
+  "frame_size": [
+    64,
+    64
+  ],
+  "pivot": [
+    32,
+    54
+  ],
+  "sampling": "nearest",
+  "image": "idle.png",
+  "sheet_size": [
+    64,
+    64
+  ],
+  "source": {
+    "visual_reference": "omni-reference-6h.png",
+    "color_gain": 0.8539880742193272
+  },
+  "clips": {
+    "idle-s": {
+      "direction": "s",
+      "frames": [
+        {
+          "rect": [
+            0,
+            0,
+            64,
+            64
+          ]
+        }
+      ],
+      "durations_ms": [
+        1000
+      ],
+      "loop": true,
+      "still_frame": 0
+    }
+  }
+}

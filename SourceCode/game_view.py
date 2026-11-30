@@ -37,7 +37,7 @@ PLAYER_ATLAS_DIR = Path('sprite/quarter/player_explorer_attack_v2')
 
 
 class View:
-    def __init__(self, root):
+    def __init__(self, root, *, approved_locomotion=True):
         self.root = Path(root)
         self.images, self.effects = {}, {}
         self.text_cache={}
@@ -54,12 +54,17 @@ class View:
         self.images['player'] = self.load(player/self.player_catalog['image'], pixel=True)
         if layer_image := self.player_catalog.get('moving_attack_image'):
             self.images['moving-attack'] = self.load(player/layer_image, pixel=True)
+        self.attack_leg_clips = self.player_catalog['clips'].copy()
+        if approved_locomotion:
+            self.load_player_locomotion(player.parent)
         for name, folder in (('terrain', 'terrain_v1'), ('props', 'props_v1'),
-                             ('guardian', 'guardian_v1'), ('shortcuts', 'shortcuts_v1')):
+                             ('guardian', 'guardian_motion_v1'), ('shortcuts', 'shortcuts_v1')):
             directory = Path('sprite/quarter')/folder
             data = json.loads((self.root/directory/'catalog.json').read_text(encoding='utf-8'))
             self.images[name] = self.load(directory/data['image'], pixel=True)
             self.atlases[name] = data['frames']
+            if name == 'guardian':
+                self.guardian_clips = data['clips']
         torch = Path('sprite/topdown/effects/torch')
         self.effects['torch'] = json.loads((self.root/torch.with_suffix('.json')).read_text())
         self.images['torch'] = self.load(torch.with_suffix('.png'), pixel=True)
@@ -74,7 +79,11 @@ class View:
         self.display = self.target(LW*SCALE, LH*SCALE)
         self.display_ready = False
         self.corridor = Corridor(self)
-        self.boulder_scene = None
+        # Share opaque stone textures and prepare the room before the game loop.
+        # Entering C no longer decodes six large PNGs in a visible frame.
+        from .six_lane_view import SixLaneView
+        self.boulder_scene = SixLaneView(p, LW*SCALE, LH*SCALE, top=30*SCALE,
+            images={name:self.images['raw_'+name] for name in ('wall','floor','ceiling')})
         self.connection_pointer = None
         self.choice_focus, self.choice_hover = 0, None
         self.origin, self.world_scale = (0, 0), 1
@@ -86,6 +95,23 @@ class View:
         self.last_trap_kind = None
         self.mode_game = None
         self.mode_fade_strength = 1.
+
+    def load_player_locomotion(self, directory):
+        for facing, pack in self.player_catalog.get('locomotion_packs', {}).items():
+            for action in ('idle', 'walk'):
+                folder = directory/pack[action]
+                data = json.loads((self.root/folder/f'{action}.json').read_text(encoding='utf-8'))
+                if any(data[key] != self.player_catalog[key] for key in ('pivot', 'frame_size')):
+                    raise ValueError(f'{folder}/{action}.json has incompatible player geometry')
+                name = f'{action}-{facing}'
+                texture = f'player-{name}'
+                self.images[texture] = self.load(folder/data['image'], pixel=True)
+                clip = data['clips'][name]
+                clip['body_texture'] = texture
+                clip['torch_mounts'] = [pack['torch_mount']]*len(clip['frames'])
+                if action == 'walk' and 'idle_entry_frames' in pack:
+                    clip['idle_entry_frames'] = pack['idle_entry_frames']
+                self.player_catalog['clips'][name] = clip
 
     def load(self, path, pixel=False):
         image = p.load_image(str(self.root/path))
@@ -252,7 +278,7 @@ class View:
             self.image('moving-attack', destination, legs, **blend)
             self.image('moving-attack', destination, clip['upper_layer_rects'][index], **blend)
         else:
-            self.image('player', destination, clip['frames'][index]['rect'], **blend)
+            self.image(clip.get('body_texture', 'player'), destination, clip['frames'][index]['rect'], **blend)
 
     def player_silhouette(self, x, y, game):
         clip, index = self.player_pose(game)
@@ -264,7 +290,7 @@ class View:
     def moving_attack_legs(self, game, state, facing):
         # Keep the view of the legs aligned to the locked upper body. Backward
         # movement plays the same distance-based stride in reverse.
-        clips = self.player_catalog['clips']
+        clips = self.attack_leg_clips
         name = state+'-'+facing
         if name not in clips:
             # Cardinal sprints use diagonal sprites in normal play. During a
@@ -281,8 +307,31 @@ class View:
         index = int(phase*len(frames)+1e-9) + clip.get('phase_offset_frames', int(name == 'walk-nw'))
         return frames[index % len(frames)]
 
+    def guardian_pose(self, game):
+        facing = self.facing[game.guard_direction]
+        if game.guard_state == 'attack':
+            clip = self.guardian_clips['attack_'+facing]
+            elapsed = max(0., game.time-game.guard_attack_started)*1000
+        elif game.guard_moving:
+            clip = self.guardian_clips['walk_'+facing]
+            elapsed = game.guard_stride/clip['cycle_distance_tiles']*clip['total_duration_ms']
+            elapsed %= clip['total_duration_ms']
+        else:
+            return 'idle_'+facing
+        index = bisect_right(tuple(accumulate(clip['durations_ms'])), round(elapsed, 8))
+        return clip['frames'][min(index,len(clip['frames'])-1)]
+
     def guardian(self, x, y, game, tint):
-        self.atlas(x, y, 'guardian', 'idle_'+self.facing[game.guard_direction], tint)
+        frame = self.guardian_pose(game)
+        self.atlas(x, y, 'guardian', frame, tint)
+        item = self.atlases['guardian'][frame]
+        px,py = item['pivot']
+        for part in item.get('overhangs', ()):
+            ox,oy = part['offset']
+            sx,sy,w,h = part['rect']
+            scale = self.world_scale
+            self.image('guardian',(x+(ox-px)*scale,y+(oy-py)*scale,w*scale,h*scale),
+                       (sx,sy,w,h),tint)
         if game.guard_attack_at is not None:
             self.text('!', x-3, y-68*self.world_scale, (255,204,112), size='font')
         if game.time < game.guard_alert_until:
@@ -468,9 +517,18 @@ class View:
             scene.append(((not remembered, x+y if depth is None else depth),
                           draw, (*self.world(x, y), *args)))
 
+        def door_visible(cell, approaches):
+            return game.reveal_all or (cell in game.visible and any(side in game.visible for side in approaches))
+
         gate = game.puzzle_gate
         gate_cell = gate[0] if gate else None
-        choice_gates = {option.gate:(index,option) for index,option in enumerate(game.route_options)}
+        show_puzzle_gate = gate is not None and door_visible(gate_cell, gate[1:])
+        choice_gates = {}
+        for index, option in enumerate(game.route_options):
+            path_index = option.path.index(option.gate)
+            before, after = option.path[path_index-1], option.path[path_index+1]
+            if door_visible(option.gate, (before, after)):
+                choice_gates[option.gate] = index, before
         for x, y in drawn_cells:
             sx, sy = self.world(x+.5, y+.5)
             if not (left-32 <= sx <= left+width+32 and top-16 <= sy <= top+height+80):
@@ -480,19 +538,19 @@ class View:
                 tint, brightness = self.terrain_light(game, *game.boulder_entry)
             variant = (x*3+y*5+game.seed) % 4
             self.terrain(sx, sy, f'floor_{variant}', tint, brightness)
-            if (x, y) == gate_cell:
+            if show_puzzle_gate and (x, y) == gate_cell:
                 _, near, _ = gate
                 facing = {(0, 1): 'south', (1, 0): 'east', (0, -1): 'north', (-1, 0): 'west'}
                 direction = facing[near[0]-x, near[1]-y]
                 state = 'open' if game.puzzle_open else 'closed'
-                place(self.atlas, x+.5, y+.5, 'shortcuts', f'puzzle_{state}_{direction}', tint)
+                place(self.atlas, x+.5, y+.5, 'shortcuts', f'puzzle_{state}_{direction}',
+                      self.tile_tint(game, x, y))
                 continue
             if (x,y) in choice_gates:
-                index,option = choice_gates[x,y]
-                before = option.path[option.path.index(option.gate)-1]
+                index,before = choice_gates[x,y]
                 facing = {(0,1):'south',(1,0):'east',(0,-1):'north',(-1,0):'west'}[before[0]-x,before[1]-y]
                 state = 'open' if game.shortcut_choice.opened and game.shortcut_choice.selected == index else 'closed'
-                place(self.atlas,x+.5,y+.5,'shortcuts',f'puzzle_{state}_{facing}',tint)
+                place(self.atlas,x+.5,y+.5,'shortcuts',f'puzzle_{state}_{facing}',self.tile_tint(game,x,y))
                 continue
             if game.grid[y][x]:
                 mask = self.wall_mask(game, x, y)
@@ -526,12 +584,11 @@ class View:
                 if cell in game.visible or game.reveal_all:
                     sx,sy = self.world(cell[0]+.5,cell[1]+.5)
                     markers.append((label,sx-12*self.world_scale,sy,(228,196,131)))
-            for index,option in enumerate(game.route_options):
-                if option.gate in game.visible or game.reveal_all:
-                    sx,sy = self.world(option.gate[0]+.5,option.gate[1]+.5)
-                    color = (148,211,177) if game.shortcut_choice.opened and game.shortcut_choice.selected == index else (215,181,122)
-                    markers.append((str(index+1),sx+14*self.world_scale,sy,color))
-        if gate and (gate_cell in game.visible or game.reveal_all):
+            for (x,y),(index,_) in choice_gates.items():
+                sx,sy = self.world(x+.5,y+.5)
+                color = (148,211,177) if game.shortcut_choice.opened and game.shortcut_choice.selected == index else (215,181,122)
+                markers.append((str(index+1),sx+14*self.world_scale,sy,color))
+        if show_puzzle_gate:
             color = (127,197,183) if game.puzzle_open else (218,175,107)
             for x, y in gate[1:]:
                 if (x, y) in game.visible or game.reveal_all:

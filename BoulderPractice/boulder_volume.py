@@ -83,6 +83,13 @@ class Boulder:
     def __init__(self,view,material,radius,*,rings=36,segments=80,fractures=()):
         self.view=view;self.p=view.p;self.radius=radius
         self.vertices,self.indices=stone_mesh(radius,rings,segments,fractures)
+        self.face_planes=[]
+        for i,j,k in self.indices:
+            a,b,c=self.vertices[i],self.vertices[j],self.vertices[k]
+            ab=tuple(b[n]-a[n] for n in range(3))
+            ac=tuple(c[n]-a[n] for n in range(3))
+            normal=(ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0])
+            self.face_planes.append((*normal,sum(normal[n]*a[n] for n in range(3))))
         self.max_radius=max(math.sqrt(x*x+y*y+z*z) for x,y,z,*_ in self.vertices)
         p=self.p
         # Mirrored wrapping makes the source edge continuous without editing the
@@ -135,14 +142,27 @@ class Boulder:
         # rotating image. Facet normals rotate with the rock under that light.
         light=normalize(g.x-.65,3.5-self.centre_y,g.z-g.ball_z)
         fade=math.exp(-.035*abs(g.z-g.ball_z))
+        # Exact face-plane culling in the rock's local coordinates avoids
+        # lighting and projecting the far half of the unchanged full mesh.
+        camera_x,camera_z,eye,_,_=self.view.camera(g)
+        angle=g.ball_distance/self.radius
+        c,s=math.cos(angle),math.sin(angle)
+        dy,dz=eye-self.centre_y,camera_z-g.ball_z
+        local_camera=(camera_x,c*dy+s*dz,-s*dy+c*dz)
+        visible=[triangle for triangle,(nx,ny,nz,d) in zip(self.indices,self.face_planes)
+                 if nx*local_camera[0]+ny*local_camera[1]+nz*local_camera[2]>d]
+        used=sorted({index for triangle in visible for index in triangle})
+        remap={index:i for i,index in enumerate(used)}
+        indices=[tuple(remap[index] for index in triangle) for triangle in visible]
         vertices=[]
-        for x,y,z,u,t,nx,ny,nz in world:
+        for index in used:
+            x,y,z,u,t,nx,ny,nz=world[index]
             diffuse=max(0,nx*light[0]+ny*light[1]+nz*light[2])
             shade=(.29+.65*diffuse+.08*max(0,ny))*fade
             # Ground-side ambient occlusion adds weight without black bands.
             shade*=.72+.28*min(1,max(0,y/.5))
             vertices.append((x,y,z,u,t,round(248*shade),round(246*shade),round(235*shade),255))
-        self.last_triangles=self.submit(g,self.texture,vertices,self.indices,cull=True)
+        self.last_triangles=self.submit(g,self.texture,vertices,indices)
 
     def dust(self,g,front):
         if g.state!='chasing' or g.ball_speed<.1:return

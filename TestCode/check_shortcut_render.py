@@ -152,7 +152,7 @@ def run(app):
             observed = {'noticed':False,'moved':False}
             def observe():
                 observed['noticed'] |= game.guard_seen_until > game.time
-                observed['moved'] |= (game.guard_x,game.guard_y) != (game.guard_home[0]+.5,game.guard_home[1]+.5)
+                observed['moved'] |= game.guard_state == 'detected' and (game.guard_x,game.guard_y) != (game.guard_home[0]+.5,game.guard_home[1]+.5)
             start = game.time
             walk(game.route_options[index].path,observe)
             assert observed['noticed'] == (index == 0) and observed['moved'] == (index == 0)

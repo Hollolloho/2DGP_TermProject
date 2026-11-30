@@ -22,12 +22,16 @@ WALK_SPEED = 2.5 * math.hypot(HALF_TILE_W, HALF_TILE_H)
 RUN_SPEED = 4.1 * math.hypot(HALF_TILE_W, HALF_TILE_H)
 PLAYER_HALF_SIZE = .21  # 미로 충돌 상자의 반폭(격자 단위). 함정방 반지름과 별개다.
 MOVE_EPSILON = 1e-7  # 벽 면과 겹치지 않도록 남기는 격자 단위의 미세한 간격.
+CORNER_ASSIST_LIMIT = .125  # 열린 통로 입구에서만 허용하는 최대 옆 보정량.
 BASE_SIGHT_RADIUS, TORCH_SIGHT_RADIUS = 5.5, 7
 DIRECTIONS = ((0, 1), (-1, 0), (1, 0), (0, -1))  # down, left, right, up
 DIAGONAL_FACINGS = ('sw', 'nw', 'se', 'ne')
 ATTACK_COOLDOWN, DEFAULT_ATTACK_HIT_MS = .75, 233
-GUARD_SPEED, GUARD_NOTICE_RADIUS, GUARD_CHASE_MEMORY = 2., 6., 6.
+GUARD_SPEED, GUARD_NOTICE_RADIUS = 2., 6.
+# Initial tuning values, in uninterrupted seconds of sight / absence.
+GUARD_DETECT_SECONDS, GUARD_LOST_SECONDS = 1., 2.
 GUARD_REACH, GUARD_WINDUP, GUARD_COOLDOWN, GUARD_DAMAGE = 1.25, .45, 1.1, 15
+GUARD_ATTACK_SECONDS = .65  # Includes the 450ms hit and the authored recovery.
 PHASES = ('낮', '밤', '새벽')
 # 플레이테스트용 기본값. 최종 시간·연출 강도는 조정할 수 있다.
 PHASE_SECONDS, PHASE_WARNING_SECONDS = 60.0, 5.0
@@ -319,6 +323,23 @@ class Game:
         self.guard_alert_until=0.0
         self.guard_seen_until = self.guard_ready_at = 0.
         self.guard_attack_at = None
+        self.guard_attack_started = None
+        self.guard_moving, self.guard_stride = False, 0.
+        self.guard_visible_seconds = self.guard_hidden_seconds = 0.
+        self.guard_last_seen = None
+        gx, gy = self.guard_home
+        forward = DIRECTIONS[self.guard_direction]
+        patrol_neighbour = next(((gx+dx, gy+dy) for dx,dy in
+                                 (forward, *DIRECTIONS)
+                                 if self.can_stand(gx+dx+.5, gy+dy+.5)), self.guard_home)
+        self.guard_patrol_route = (self.guard_home, patrol_neighbour)
+        self.guard_patrol_index = 0
+        self.guard_machine = Machine(model=self, model_attribute='guard_state',
+            states=['patrol', 'detected', 'attack'], initial='patrol', auto_transitions=False,
+            transitions=[['guard_notice', 'patrol', 'detected'],
+                         ['guard_strike', ['patrol', 'detected'], 'attack'],
+                         ['guard_recover', 'attack', 'detected'],
+                         ['guard_reset', '*', 'patrol']])
         self.fountain_used = False
         self.phase_time = self.time = 0.0
         # UI·변형 연출 시계만 계속 움직이고, 변형 중 게임 세계 시계는 멈춘다.
@@ -350,12 +371,12 @@ class Game:
         self.trap_hit_at = -10.0
         self.machine = Machine(model=self, states=['explore', 'puzzle', 'trap', 'path_room', 'shifting', 'clear', 'failed'],
             initial='explore', auto_transitions=False,
-            transitions=[['enter_room', 'explore', 'trap'], ['leave_room', 'trap', 'explore'],
-                         ['escape', 'explore', 'clear'], ['fail', ['explore', 'trap'], 'failed'],
+            transitions=[{'trigger':'enter_room','source':'explore','dest':'trap','before':'reset_guard'}, ['leave_room', 'trap', 'explore'],
+                         {'trigger':'escape','source':'explore','dest':'clear','before':'reset_guard'}, {'trigger':'fail','source':['explore','trap'],'dest':'failed','before':'reset_guard'},
                          ['enter_puzzle', 'explore', 'puzzle'], ['leave_puzzle', 'puzzle', 'explore'],
-                         ['enter_path', 'explore', 'path_room'], ['leave_path', 'path_room', 'explore'],
-                         {'trigger':'fail','source':'path_room','dest':'failed','before':'_restore_path'},
-                         ['begin_transform', 'explore', 'shifting'],
+                         {'trigger':'enter_path','source':'explore','dest':'path_room','before':'reset_guard'}, ['leave_path', 'path_room', 'explore'],
+                         {'trigger':'fail','source':'path_room','dest':'failed','before':['_restore_path','reset_guard']},
+                         {'trigger':'begin_transform','source':'explore','dest':'shifting','before':'reset_guard'},
                          ['finish_transform', 'shifting', 'explore']])
         self.player_machine = Machine(model=self.player, states=['idle', 'walk', 'sprint', 'attack'],
             initial='idle', auto_transitions=False,
@@ -737,21 +758,30 @@ class Game:
         name = state+'-'+self.player.screen_facing
         return name if name in self.player_clips else state+'-'+DIAGONAL_FACINGS[self.player.direction]
 
-    def animate_movement(self, vx, vy, running=False, sprint_cost=0.):
+    def animate_movement(self, vx, vy, running=False, sprint_cost=0., *, facing_delta=None):
         if vx or vy:
+            heading_x, heading_y = facing_delta if facing_delta is not None else (vx, vy)
             # A screen-axis move ties two clips. Keep the current one if it fits.
-            alignment = [vx*x+vy*y for x, y in DIRECTIONS]
+            alignment = [heading_x*x+heading_y*y for x, y in DIRECTIONS]
             best = max(alignment)
             if alignment[self.player.direction] < best:
                 self.player.direction = alignment.index(best)
-            sx, sy = project(vx, vy)
+            sx, sy = project(heading_x, heading_y)
             self.player.screen_facing = (('s' if sy > 1e-8 else 'n' if sy < -1e-8 else '')
                                          + ('e' if sx > 1e-8 else 'w' if sx < -1e-8 else ''))
-            distance = math.hypot(sx, sy)
+            distance = math.hypot(*project(vx, vy))
             self.player.gait_distance += distance
             clip = self.player_clips.get(self.locomotion_clip_name('run' if running else 'walk'), {})
             cycle = clip.get('cycle_distance_px', RUN_CYCLE_PX if running else WALK_CYCLE_PX)
-            phase = (self.player.gait_phase + distance/cycle) % 1.
+            phase = self.player.gait_phase
+            if self.player.state == 'idle' and (entries := clip.get('idle_entry_frames')):
+                count = len(clip['frames'])
+                offset = clip.get('phase_offset_frames', 0)
+                candidates = [((frame-offset) % count)/count for frame in entries]
+                closest = min(candidates, key=lambda entry: abs((entry-phase+.5) % 1.-.5))
+                if abs((closest-phase+.5) % 1.-.5) > .5/count:
+                    phase = closest
+            phase = (phase + distance/cycle) % 1.
             # dt 분할에 따른 부동소수점 오차가 주기 경계의 프레임을 바꾸지 않게 한다.
             self.player.gait_phase = 0. if min(phase, 1.-phase) < 1e-10 else phase
             if running:
@@ -783,6 +813,8 @@ class Game:
             return 0., 0.
         x, y = self.player.x, self.player.y
         radius = PLAYER_HALF_SIZE
+        extent = max(abs(dx), abs(dy))
+        gap = MOVE_EPSILON/extent
         fraction = 1.0
         walls = []
         for wall_y in range(math.floor(min(y,y+dy)-radius),math.floor(max(y,y+dy)+radius)+1):
@@ -800,7 +832,11 @@ class Game:
                     enter = max(enter,min(first,last));leave = min(leave,max(first,last))
             else:
                 if enter <= leave and leave > 0 and enter <= fraction:
-                    gap = MOVE_EPSILON/max(abs(dx),abs(dy))
+                    # 모서리를 스치고 빠져나가는 경우에는 벽 안을 지나지 않는다.
+                    # 도착점이 모서리에 닿을 때는 안전한 위치에서 멈춘다.
+                    touches_corner = (leave-enter)*extent <= 1e-12
+                    if touches_corner and enter < 1.-gap:
+                        continue
                     fraction = max(0.,enter-gap)
         moved_x, moved_y = dx*fraction, dy*fraction
         if max(abs(moved_x), abs(moved_y)) < MOVE_EPSILON:
@@ -808,6 +844,37 @@ class Game:
         self.player.x += moved_x
         self.player.y += moved_y
         return moved_x, moved_y
+
+    def move_explorer(self, dx, dy):
+        """If a shoulder catches an open doorway, use the remaining step to clear it."""
+        moved = self.move_straight(dx, dy)
+        if bool(dx) == bool(dy):
+            return moved
+        axis = 0 if dx else 1
+        side = 1-axis
+        forward = (dx, dy)[axis]
+        remaining = abs(forward-moved[axis])
+        if remaining <= MOVE_EPSILON:
+            return moved
+
+        position = (self.player.x, self.player.y)
+        lane = math.floor(position[side])
+        clearance = PLAYER_HALF_SIZE + 2*MOVE_EPSILON
+        ahead = [lane, lane]
+        ahead[axis] = math.floor(position[axis]+math.copysign(clearance, forward))
+        if self.solid(*ahead):
+            return moved
+
+        aligned = min(max(position[side], lane+clearance), lane+1-clearance)
+        correction = aligned-position[side]
+        if not MOVE_EPSILON < abs(correction) <= CORNER_ASSIST_LIMIT:
+            return moved
+
+        drift = math.copysign(min(abs(correction), remaining), correction)
+        lateral = self.move_straight(0., drift) if dx else self.move_straight(drift, 0.)
+        advance = math.copysign(remaining-abs(lateral[side]), forward)
+        finish = self.move_straight(advance, 0.) if dx else self.move_straight(0., advance)
+        return moved[0]+lateral[0]+finish[0], moved[1]+lateral[1]+finish[1]
 
     def safe_position(self, next_grid):
         """몸 전체가 들어가면 유지하고, 아니면 이전 통로를 따라 공통 통로를 찾는다."""
@@ -835,8 +902,6 @@ class Game:
         if not self.path_completed:
             self.world_path.reset()
         self.puzzle_tab = 'maze'
-        self.guard_attack_at = None
-        self.guard_seen_until = 0.
         next_grid = self.layout_for_phase(self.next_phase)
         self.shift_cells = {(x, y) for y in range(ROWS) for x in range(COLS)
                             if self.grid[y][x] != next_grid[y][x]}
@@ -966,7 +1031,6 @@ class Game:
         self.map_open = False
         self.attack_facing = self.attack_clip = None
         self.attack_hits_ms = ()
-        self.guard_attack_at = None
         self.player.rest()
         self.enter_path()
         return True
@@ -1025,6 +1089,8 @@ class Game:
                 self.return_from_path(completed=forward)
 
     def _enter_trap(self, kind):
+        self.trap_yaw = self.trap_movement_yaw = 0.
+        self.trap_hit_at = -10.
         self.trap_kind = kind
         self.trap_return = self.player.x, self.player.y
         self.trap_return_direction = self.player.direction
@@ -1035,8 +1101,6 @@ class Game:
         self.map_open = False
         self.attack_facing = self.attack_clip = None
         self.attack_hits_ms = ()
-        self.guard_attack_at = None
-        self.guard_seen_until = 0.
         self.enter_room()
 
     def boulder_available(self):
@@ -1125,7 +1189,6 @@ class Game:
         elif self.close_to(self.exit):
             self.attack_facing = self.attack_clip = None
             self.attack_hits_ms = ()
-            self.guard_attack_at = None
             self.escape()
         elif self.shortcut_available():
             self.attack_facing = self.attack_clip = None
@@ -1195,10 +1258,21 @@ class Game:
             self.guard_hp -= 1
             self.guard_alert_until=self.time+2.5
             if not self.guard_hp:
-                self.guard_attack_at = None
+                self.reset_guard()
             self.message('수호자 타격' if self.guard_hp else '수호자 처치')
 
+    def reset_guard(self):
+        self.guard_reset()
+        self.guard_visible_seconds = self.guard_hidden_seconds = 0.
+        self.guard_last_seen = None
+        self.guard_seen_until = 0.
+        self.guard_attack_at = self.guard_attack_started = None
+        self.guard_ready_at = self.time
+        self.guard_moving = False
+        self.guard_patrol_index = 0
+
     def update_guard(self, dt):
+        self.guard_moving = False
         if not self.guard_hp or self.state not in ('explore', 'puzzle'):
             return
         dx, dy = self.player.x-self.guard_x, self.player.y-self.guard_y
@@ -1206,36 +1280,71 @@ class Game:
         sees_player = (distance <= GUARD_NOTICE_RADIUS
                        and self.clear_line_to(self.guard_x, self.guard_y))
         if sees_player:
-            self.guard_seen_until = self.time+GUARD_CHASE_MEMORY
+            self.guard_visible_seconds += dt
+            self.guard_hidden_seconds = 0.
+            self.guard_last_seen = math.floor(self.player.x), math.floor(self.player.y)
+            self.guard_seen_until = self.time+GUARD_LOST_SECONDS
+            if self.guard_state == 'patrol':
+                self.guard_notice()
+        else:
+            self.guard_visible_seconds = 0.
+            self.guard_hidden_seconds += dt
         in_reach = sees_player and distance <= GUARD_REACH
+        # Recheck the current line of sight and reach at the actual hit instant.
         if self.guard_attack_at is not None:
-            if self.time >= self.guard_attack_at:
+            if self.time+1e-9 >= self.guard_attack_at:
                 self.guard_attack_at = None
                 self.guard_ready_at = self.time+GUARD_COOLDOWN
-                if in_reach:
+                facing_x,facing_y = DIRECTIONS[self.guard_direction]
+                # The attack pose stays locked through its windup and recovery.
+                # Crossing behind the attacker must evade that swing.
+                in_front = dx*facing_x+dy*facing_y >= -1e-9
+                if in_reach and in_front:
                     self.take_guard_hit()
             return
-        if in_reach:
-            if self.time >= self.guard_ready_at:
-                facing = max(DIRECTIONS, key=lambda step: dx*step[0]+dy*step[1])
-                self.guard_direction = DIRECTIONS.index(facing)
-                self.guard_attack_at = self.time+GUARD_WINDUP
+        if self.guard_state == 'attack':
+            if self.time+1e-9 < self.guard_attack_started+GUARD_ATTACK_SECONDS:
+                return
+            self.guard_recover()
+        if self.guard_state != 'patrol' and self.guard_hidden_seconds+1e-9 >= GUARD_LOST_SECONDS:
+            self.reset_guard()
+        if (in_reach and self.guard_visible_seconds+1e-9 >= GUARD_DETECT_SECONDS
+                and self.time >= self.guard_ready_at):
+            facing = max(DIRECTIONS, key=lambda step: dx*step[0]+dy*step[1])
+            self.guard_direction = DIRECTIONS.index(facing)
+            self.guard_attack_started = self.time
+            self.guard_attack_at = self.time+GUARD_WINDUP
+            self.guard_strike()
             return
+        if self.guard_state == 'detected':
+            if in_reach:
+                return
+            target = self.guard_last_seen
+        else:
+            target = self.guard_patrol_route[self.guard_patrol_index]
+            if math.hypot(self.guard_x-target[0]-.5,self.guard_y-target[1]-.5) <= MOVE_EPSILON:
+                self.guard_patrol_index = (self.guard_patrol_index+1) % len(self.guard_patrol_route)
+                target = self.guard_patrol_route[self.guard_patrol_index]
+        if target is not None:
+            self.move_guard(target, dt)
+
+    def move_guard(self, target, dt):
+        if self.solid(*target):
+            return
+        if self.guard_step is not None and self.solid(*self.guard_step):
+            self.guard_step = None
         if self.guard_step is None:
-            if self.time >= self.guard_seen_until:
-                return
-            player_cell = math.floor(self.player.x), math.floor(self.player.y)
-            remaining = distances(self.grid, player_cell)
+            remaining = distances(self.grid, target)
             x, y = self.guard
-            next_distance = remaining[x, y]-1
-            for dx, dy in DIRECTIONS:
-                cell = x+dx, y+dy
-                if remaining.get(cell) == next_distance:
-                    self.guard_step = cell
-                    break
-            else:
+            current = remaining.get((x, y))
+            if not current:
                 return
-        # Commit to a cardinal step so retargeting never cuts through a corner.
+            self.guard_step = next(((x+dx,y+dy) for dx,dy in DIRECTIONS
+                                    if remaining.get((x+dx,y+dy)) == current-1), None)
+            if self.guard_step is None:
+                return
+        previous = self.guard_x,self.guard_y
+        # Finish the cardinal step even after losing sight or changing target.
         tx, ty = self.guard_step[0]+.5, self.guard_step[1]+.5
         dx, dy = tx-self.guard_x, ty-self.guard_y
         step_left = abs(dx)+abs(dy)
@@ -1248,6 +1357,9 @@ class Game:
             fraction = GUARD_SPEED*dt/step_left
             self.guard_x += dx*fraction
             self.guard_y += dy*fraction
+        distance = math.hypot(self.guard_x-previous[0], self.guard_y-previous[1])
+        self.guard_stride += distance
+        self.guard_moving = distance > MOVE_EPSILON
 
     def take_guard_hit(self):
         was_puzzling = self.state == 'puzzle'
@@ -1348,8 +1460,8 @@ class Game:
         vx = vy = 0.
         if magnitude:
             speed = RUN_SPEED if running else WALK_SPEED
-            vx, vy = self.move_straight(dx/magnitude*dt*speed, dy/magnitude*dt*speed)
-        self.animate_movement(vx,vy,running,sprint_cost)
+            vx, vy = self.move_explorer(dx/magnitude*dt*speed, dy/magnitude*dt*speed)
+        self.animate_movement(vx,vy,running,sprint_cost,facing_delta=(dx,dy))
         if self.attack_facing and not self.map_open:
             for hit_ms in self.attack_hits_ms:
                 if previous_attack_time < hit_ms/1000 <= self.attack_time:
