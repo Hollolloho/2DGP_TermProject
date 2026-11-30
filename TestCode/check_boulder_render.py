@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pico2d.pico2d as p
 from SourceCode.maze_model import Game, WALK_SPEED, PHASE_SECONDS, project
-from SourceCode.game_view import BOULDER_SIGN_HEIGHT
+from SourceCode.game_view import ACTION_HUD_Y, BOULDER_SIGN_HEIGHT, LW
 from SourceCode.six_lane_trap import CYCLE_SECONDS
 from .check_game_render import inject_key
 
@@ -87,13 +87,15 @@ def check_warning_visibility(app):
         if name == 'boulder-warning-wall':calls.append((rect,kwargs['tint']))
         return original(name,rect,*args,**kwargs)
     with (patch.object(view,'image',side_effect=image),
-          patch.object(view,'hud_panel',wraps=view.hud_panel) as panel):
+          patch.object(view,'hud_chip',wraps=view.hud_chip) as chip):
         picture(app)
         actual = pixels(app)
-    hints = [call.args[0] for call in panel.call_args_list if call.args[0][2:] == (176,36)]
-    assert len(hints) == 1
-    _,player_y = view.world(game.player.x,game.player.y)
-    assert hints[0][1]+hints[0][3] <= player_y-54, 'C hint overlaps the player head'
+    assert not any(call.args[0]=='F 진입' for call in chip.call_args_list)
+    assert view.interaction_prompt is not None and view.interaction_prompt[2]=='입장'
+    assert view.interaction_prompt_rect is not None
+    assert view.interaction_prompt_rect[1]<500,'entry prompt did not follow the shoulder'
+    assert not any(call.args[0].startswith('돌 접촉') for call in chip.call_args_list)
+    assert not any('즉사' in text for text in labels(app)), 'danger text duplicated outside the room'
     assert len(calls) == 1
     (x,y,w,h),tint = calls[0]
     assert (w,h) == (24,30)
@@ -138,7 +140,7 @@ def check_sign_boundaries(app):
         with patch.object(view,'boulder_sign',wraps=view.boulder_sign) as sign:
             texts = labels(app)
         assert not game.boulder_available() and sign.call_count == 1
-        assert 'F 진입' not in texts and not any('즉사' in text for text in texts)
+        assert '입장' not in texts and not any('즉사' in text for text in texts)
         assert view.boulder_sign_mount(game)[2] not in game.visible
         picture(app,'00-C-approach.png')
         # 앞쪽 플레이어는 표지 뒤에 그리지 않는다. 벽 -> 표지 -> 플레이어 순서다.
@@ -217,9 +219,8 @@ def check_course(app):
     assert isclose(game.player.x,9.5,abs_tol=1e-7) and isclose(game.player.y,6.5,abs_tol=1e-7)
     assert game.boulder_available() and game.player.hp == 100
     texts = labels(app)
-    assert any('즉사' in text for text in texts)
-    assert any('여섯 경사 구간' in text for text in texts)
-    assert texts.count('F 진입') == 1
+    assert not any('즉사' in text or '여섯 경사 구간' in text for text in texts)
+    assert texts.count('입장') == 1
     assert not any('장애물' in text or '측면 출구로' in text for text in texts)
     check_warning_visibility(app)
     picture(app,'01-C-warning.png')
@@ -234,12 +235,13 @@ def check_course(app):
     assert game.state == 'trap' and game.trap_kind == 'boulder' and not app.held
     room = game.boulder_room
     picture(app)
+    assert labels(app).count('돌에 닿으면 즉사하니 움직임을 보고 건너세요.')==1
     assert max(pixels(app)[::4]) <= 1, 'room entry must use the main fade'
     for _ in range(16):
         step(app)
     texts = labels(app)
-    assert any('교차 경사 돌방' in text for text in texts)
-    assert any('1/6' in text for text in texts) and any('돌 주기' in text for text in texts)
+    assert 'C → D' in texts
+    assert not any('1/6' in text or '돌 주기' in text for text in texts)
     assert any('W/S' in text and 'A/D' in text and 'Shift' in text and 'Q' not in text for text in texts)
     assert not any('돌 출발까지' in text or '추격' in text or '측면 출구' in text for text in texts)
     assert not any('무적' in text or 'HP 100 고정' in text for text in texts)
@@ -260,15 +262,16 @@ def check_course(app):
     app.audio.blade = sound
     rear_seen = False
     try:
-        # Count the fade's .32s in the initial wait; never stop after W begins.
+        # Count the fade in the initial wait, then pause before the final roll.
         for _ in range(9):step(app)
         assert isclose(room.time,.5) and room.z == 0.
+        from .trap_routes import boulder_forward
         for index in range(1000):
-            keys(app,(p.SDLK_w,))
+            keys(app,(p.SDLK_w,) if boulder_forward(room) else ())
             if room.exit_nearby() == 'front':
                 press(app,p.SDLK_f)
                 assert game.state == 'trap' and game.boulder_exit_requested
-                assert 'F  정면 출구 이용' in labels(app)
+                assert 'F  정면 출구' in labels(app)
                 picture(app,'05-front-exit.png')
             step(app)
             if room.time > 1. and not rear_seen:
@@ -298,7 +301,7 @@ def check_course(app):
         assert not game.map_open and app.running
     finally:
         app.audio.blade = original_blade
-    print('PASS: real SDL spawn route -> C warning/map -> F -> .5s wait + continuous W and mouse look -> front F -> D; shared HUD/target/fade, no sprint/contact/practice HUD or blade sound.')
+    print('PASS: real SDL spawn route -> C warning/map -> F -> .5s wait + walking/pause and mouse look -> front F -> D; shared HUD/target/fade, no sprint/contact/practice HUD or blade sound.')
 
 
 def check_movement_audio(app):

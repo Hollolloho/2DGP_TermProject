@@ -37,9 +37,12 @@ PHASES = ('낮', '밤', '새벽')
 PHASE_SECONDS, PHASE_WARNING_SECONDS = 60.0, 5.0
 SHIFT_SECONDS, SHIFT_SWAP_AT = .6, .3
 RETURN_REASON_SECONDS = 5.0
+TRAP_ARRIVAL_SECONDS = 1.8
 TRAP_LENGTH, TRAP_HALF_WIDTH, TRAP_HEIGHT = 9.0, 1.6, 3.0
 TRAP_LATERAL, BLADE_RADIUS, PLAYER_RADIUS = 1.1, .34, .20
 TRAP_PLANES = (.30, .58, .82)
+BLADE_HALF_THICKNESS = .025
+BLADE_PERIODS, BLADE_PHASES = (3.4, 3.0, 3.6), (0., math.pi*.90, math.pi*.45)
 SPRINT_STAMINA_COST = 18.0  # ST/s, 일반 미로와 두 함정방의 공통 소모량.
 def project(x, y):
     """카메라와 확대를 제외한 논리 화면의 지면 좌표로 바꾼다."""
@@ -51,7 +54,28 @@ ATTACK_FORWARD.update(n=(0, -1), s=(0, 1), w=(-1, 0), e=(1, 0))
 
 
 def blade_position(time, index):
-    return math.sin(time*2.1+index*2)*.85
+    return math.sin(time*math.tau/BLADE_PERIODS[index]+BLADE_PHASES[index])*.85
+
+
+def blade_contact(time, dt, index, before, after):
+    """Swept body against the shared blade centre/radius and thin sweep plane."""
+    old = (before[0]-blade_position(time-dt,index)*TRAP_LATERAL,
+           before[1]-TRAP_PLANES[index]*TRAP_LENGTH)
+    new = (after[0]-blade_position(time,index)*TRAP_LATERAL,
+           after[1]-TRAP_PLANES[index]*TRAP_LENGTH)
+    # Bound the small curvature between two samples of the sinusoidal motion.
+    bend = .85*TRAP_LATERAL*(dt*math.tau/BLADE_PERIODS[index])**2/8
+    lo,hi = 0.,1.
+    for a,b,extent in zip(old,new,(BLADE_RADIUS+PLAYER_RADIUS+bend,
+                                   BLADE_HALF_THICKNESS+PLAYER_RADIUS)):
+        delta = b-a
+        if not delta:
+            if abs(a)>extent:return False
+        else:
+            entry,leave = sorted(((-extent-a)/delta,(extent-a)/delta))
+            lo,hi = max(lo,entry),min(hi,leave)
+            if lo>hi:return False
+    return True
 
 
 def make_maze(seed):
@@ -305,6 +329,7 @@ class Game:
         self.choice_confirm_requested = False
         self.connection = self.world_path.puzzle
         self.path_completed = self.path_discovered = False
+        self.path_intro_seen = self.path_intro_open = False
         self.path_return = None
         self.puzzle_tab = 'maze'
         self.puzzle_reserved_phase = None
@@ -369,6 +394,7 @@ class Game:
         self.trap_return_facing = self.player.screen_facing
         self.trap_velocity = self.trap_side_velocity = self.trap_stride = 0.0
         self.trap_hit_at = -10.0
+        self.trap_entered_at = -10.0
         self.machine = Machine(model=self, states=['explore', 'puzzle', 'trap', 'path_room', 'shifting', 'clear', 'failed'],
             initial='explore', auto_transitions=False,
             transitions=[{'trigger':'enter_room','source':'explore','dest':'trap','before':'reset_guard'}, ['leave_room', 'trap', 'explore'],
@@ -716,18 +742,18 @@ class Game:
         return self._complete_puzzle()
 
     def rotate_connection(self):
-        if self.state != 'path_room' or self.world_path.stage != 'active':
+        if self.state != 'path_room' or self.world_path.stage != 'active' or self.path_intro_open:
             return False
         return self.connection.rotate()
 
     def drop_connection(self, cell=None, *, shelf=False):
-        if self.state != 'path_room' or self.world_path.stage != 'active':
+        if self.state != 'path_room' or self.world_path.stage != 'active' or self.path_intro_open:
             return False
         return self.connection.drop(cell,shelf=shelf)
 
     def pick_connection(self, index):
         return (self.state == 'path_room' and self.world_path.stage == 'active'
-                and self.connection.pick(index))
+                and not self.path_intro_open and self.connection.pick(index))
 
     def _complete_puzzle(self):
         if (self.state != 'puzzle' or self.puzzle_tab != 'maze'
@@ -1036,6 +1062,7 @@ class Game:
         return True
 
     def _restore_path(self):
+        self.path_intro_open = False
         self.connection.cancel()
         self.world_path.stage = 'idle'
         self.player.x,self.player.y = self.path_return
@@ -1074,8 +1101,11 @@ class Game:
             self.animate_movement(self.player.x-old[0],self.player.y-old[1])
             if t >= 1:
                 self.player.x,self.player.y = REVERSE_START if room.reverse else START
+                self.player.direction = 1 if room.reverse else 2
+                self.player.screen_facing = DIAGONAL_FACINGS[self.player.direction]
                 room.stage,room.elapsed = 'active',0.
                 self.player.rest()
+                self.path_intro_open = not self.path_intro_seen
             return
         vx = vy = 0.
         magnitude = math.hypot(*project(dx,dy))
@@ -1088,7 +1118,16 @@ class Game:
             if not forward or self.connection.completed:
                 self.return_from_path(completed=forward)
 
+    def confirm_path_intro(self):
+        if self.state != 'path_room' or not self.path_intro_open:
+            return False
+        self.path_intro_open = False
+        self.path_intro_seen = True
+        self.player.rest()
+        return True
+
     def _enter_trap(self, kind):
+        self.trap_entered_at = self.time
         self.trap_yaw = self.trap_movement_yaw = 0.
         self.trap_hit_at = -10.
         self.trap_kind = kind
@@ -1119,7 +1158,7 @@ class Game:
         self._enter_trap('boulder')
         self.player.rest()
         self.boulder_discovered = True
-        self.message('6줄 교차 낙석 · 돌을 보고 중앙으로 건너세요', 5)
+        self.message('돌에 닿으면 즉사하니 움직임을 보고 건너세요.', 5)
         return True
 
     def request_boulder_return(self):
@@ -1227,7 +1266,7 @@ class Game:
                 target,label = self.trap_exit,'B'
             self.player.x,self.player.y = target[0]+.5,target[1]+.5
             self.landing_cell,self.landing_until = target,self.time+10
-            self.message(f'{label} 출구 도착 · M 지도에서 단축 경로 확인',8)
+            self.message('돌방 통과' if boulder else '칼날 통로 통과',TRAP_ARRIVAL_SECONDS)
         else:
             self.message(f'{"C" if boulder else "A"} 입구 · 입장 전 위치로 복귀')
         self.trap_velocity = self.trap_side_velocity = 0.0
@@ -1389,6 +1428,8 @@ class Game:
         if self.state == 'path_room' and self.player.hp <= 0:
             self.fail()
             return
+        if self.state == 'path_room' and self.path_intro_open:
+            return
         if self.state == 'shifting':
             self.update_shift(dt)
             return
@@ -1436,10 +1477,9 @@ class Game:
                 self.player.stamina -= sprint_cost
             self.trap_cooldown = max(0, self.trap_cooldown-dt)
             for index, plane in enumerate(TRAP_PLANES):
-                blade_x = blade_position(self.time,index)
-                dz=abs((plane-self.trap_progress)*TRAP_LENGTH)
-                dx_metres=abs(self.trap_x-blade_x)*TRAP_LATERAL
-                if dz<.24 and dx_metres<BLADE_RADIUS+PLAYER_RADIUS and not self.trap_cooldown:
+                if (not self.trap_cooldown and blade_contact(self.time,dt,index,
+                        (old_x*TRAP_LATERAL,old_progress*TRAP_LENGTH),
+                        (self.trap_x*TRAP_LATERAL,self.trap_progress*TRAP_LENGTH))):
                     self.player.hp = max(0, self.player.hp-20)
                     if self.player.hp == 0:
                         self.fail()

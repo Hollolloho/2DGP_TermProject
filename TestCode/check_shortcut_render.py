@@ -69,7 +69,7 @@ def run(app):
             game.guard_hp = 0  # 이 사례는 입력·충돌·경로를 분리 검증한다.
             press(app,p.SDLK_f);assert game.player.torch
             walk(shortest_path(game.grid,game.spawn,CHOICE_START))
-            assert 'F 숏컷 비교' in labels(app)
+            assert '숏컷 비교' in labels(app)
             open_panel(game)
             saved = tuple((set(a),set(b)) for a,b in zip(game.observed_by_phase,game.visited_by_phase))
             click(center(CHOICE_CONFIRM_RECT));advance(.02)
@@ -79,7 +79,7 @@ def run(app):
             before = game.phase_time;advance(.2)
             assert game.phase_time > before and game.state == 'puzzle'
             text = labels(app)
-            assert all(any(value in item for item in text) for value in ('1번 통로','2번 통로','12칸','14칸','기준 노출 0곳','다음 밤 개방','이 경로 확정'))
+            assert all(any(value in item for item in text) for value in ('짧은 길','긴 길','12칸','14칸','다음 밤 개방'))
             assert saved == tuple((set(a),set(b)) for a,b in zip(game.observed_by_phase,game.visited_by_phase))
             frame = pixels(app)
             for x,y,w,h in CHOICE_CARD_RECTS:
@@ -130,7 +130,7 @@ def run(app):
         assert game.route_options and game.choice_start != CHOICE_START
         walk(shortest_path(game.grid,game.spawn,game.choice_start))
         open_panel(game)
-        assert game.route_options[0].label in labels(app)
+        assert app.view.route_label(game,0) in labels(app)
         click(center(CHOICE_CARD_RECTS[0]))
         click(center(CHOICE_CONFIRM_RECT))
         app.update(.02)

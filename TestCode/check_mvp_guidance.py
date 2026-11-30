@@ -1,206 +1,188 @@
-"""목표와 선택 가능한 검수 코스 추천. 모델 기록을 바꾸지 않고 기존 상태를 읽는다."""
+"""Stone phase dial, bundled type and the paused first-entry slab instruction."""
 import ctypes
 import math
 from unittest.mock import patch
-from SourceCode.maze_model import Game, GUARD_DETECT_SECONDS
-from SourceCode.game_view import View,GOAL_HUD_RECT,PHASE_HUD_RECT,LW,LH
-from SourceCode import ui_theme as ui
+from SourceCode.maze_model import Game, PHASES
+from SourceCode.game_view import PHASE_HUD_RECT, PATH_INTRO_CONFIRM_RECT, PHASE_SAMPLE, PHASE_BANDS
+from SourceCode.world_path_room import ENTRY_PLANE, EXIT_PLANE
+from SourceCode.puzzle_layout import room_screen
 
 
-def course():
-    game = Game(117,test_course=True)
-    game.banner_until = 0.
-    return game
 
+def check_pointer_image(app, actual):
+    """The real atlas rotates about its centre and its visible tip stays forward."""
+    import pico2d.pico2d as p
+    from .check_boulder_render import picture,pixels
+    view=app.view
+    image=view.images['phase-hand']
+    assert (image.w,image.h)==(208,104)
+    pointer=view.phase_pointer
+    try:
+        for size in (104,187):
+            for warning in (False,True):
+                view.phase_pointer=(pointer[0],warning)
+                with patch.object(p,'SDL_RenderCopyExF',wraps=p.SDL_RenderCopyExF) as rotate:
+                    view.draw_phase_pointer(p.SDL_Rect(20,30,size,size))
+                call=rotate.call_args
+                assert rotate.call_count==1 and call.args[1]==image.texture
+                source,destination,angle,center=call.args[2:6]
+                assert (source.x,source.y,source.w,source.h)==(104 if warning else 0,0,104,104)
+                assert (destination.x,destination.y,destination.w,destination.h)==(20,30,size,size)
+                assert (center.x,center.y)==(size/2,size/2)
+                assert math.isclose(angle,math.degrees(pointer[0]+math.pi/2),abs_tol=1e-9)
+    finally:
+        view.phase_pointer=pointer
+    with patch.object(view,'draw_phase_pointer',lambda rect:None):
+        picture(app);background=pixels(app)
+    points=[]
+    for y in range(4,108):
+        for x in range(588,692):
+            index=(y*1280+x)*4
+            if actual[index:index+3]!=background[index:index+3]:
+                points.append((x+.5-640,y+.5-56))
+    assert len(points)>10,'phase-hand image has no visible pixels'
+    dx,dy=math.cos(pointer[0]),math.sin(pointer[0])
+    along=[dx*x+dy*y for x,y in points]
+    across=[-dy*x+dx*y for x,y in points]
+    assert 26<=min(along) and 40<=max(along)<=48,'hand pivot/tip or forward rotation changed'
+    assert max(map(abs,across))<4 and abs(sum(across)/len(across))<1,'hand is off-centre'
+    picture(app)
+    print('PASS: phase-hand atlas, both source cells, exact even/odd-size pivot, rotation and visible forward tip.')
 
-def check_text():
-    general = Game(117)
-    assert not View.course_recommendation(general)
-    game = course()
-    assert View.course_recommendation(game) == ('횃불에 다가가 F',)
-    game.player.torch = True
-    assert 'A 칼날방' in ' '.join(View.course_recommendation(game))
-    game.trap_completed = True
-    assert '다음 C 돌방' in ' '.join(View.course_recommendation(game))
-    game.boulder_completed = True
-    assert '다음 P 마우스 문' in ' '.join(View.course_recommendation(game))
-    game.puzzle_reserved_phase = game.next_phase
-    assert View.course_recommendation(game) == ('다음 시간대에 P 문 이용',)
-    game.puzzle_reserved_phase,game.puzzle_open = None,True
-    assert 'L 석판 방에서' in ' '.join(View.course_recommendation(game))
-    game.connection.completed = True
-    assert '맞은편까지 걷기' in ' '.join(View.course_recommendation(game)) and not game.path_completed
-    game.path_completed = True
-    assert 'U에서 두 경로 비교' in View.course_recommendation(game)
-    game.shortcut_choice.select(1);game.shortcut_choice.confirm(game.next_phase)
-    assert View.course_recommendation(game) == ('다음 시간대에 2번 문 이용',)
-    game.shortcut_choice.apply_phase(game.next_phase)
-    assert View.course_recommendation(game) == ('2번 문 통과','중앙 로프에서 F')
-    # 앞 단계를 건너뛰어도 이미 진행한 후속 단계로부터 이전 확인을 강요하지 않는다.
-    skipped = course();skipped.path_completed = True
-    assert 'U에서 두 경로 비교' in View.course_recommendation(skipped)
-    skipped.shortcut_choice.select(0);skipped.shortcut_choice.confirm(skipped.next_phase)
-    assert View.course_recommendation(skipped) == ('다음 시간대에 1번 문 이용',)
-    for state in ('puzzle','trap','path_room','shifting','clear','failed'):
-        game.state = state
-        assert not View.course_recommendation(game)
-    game.state = 'explore'
-    game.map_open = True;assert not View.course_recommendation(game);game.map_open = False
-    game.phase_warning = True;assert not View.course_recommendation(game);game.phase_warning = False
-    game.guard_attack_at = game.time+1;assert not View.course_recommendation(game);game.guard_attack_at = None
-    game.message('시간대 전환으로 입장 위치 복귀',5)
-    assert not View.course_recommendation(game)
-    assert View.course_recommendation(course()) == ('횃불에 다가가 F',)
-    # 진행 플래그 없이도 중앙 로프에서 F 탈출은 그대로 허용된다.
-    skipped = course();x,y = skipped.exit
-    skipped.player.x,skipped.player.y = x+.5,y+.5
-    skipped.update_visibility();skipped.interact()
-    assert skipped.state == 'clear' and not skipped.trap_completed and not skipped.path_completed
-    print('PASS: general/course separation, draft/reserved/open/assembled/crossed guidance, skipped stages, hidden UI states, priority and fresh reset; course exit remains optional.')
 
 
 def run(app):
     import pico2d.pico2d as p
-    from .check_boulder_render import press,labels,picture
-    from .check_game_render import regain_focus
-    original = app.game
-    original_course = app.test_course
-    def capture(name,width,height,glyph=None):
-        world_clock = app.game.time,app.game.phase_time,app.game.guard_attack_at,app.game.attack_time
-        picture(app)
-        # 새 검사 인스턴스의 화면 전환만 끝낸다. 공격·물리·시간대 시계는 유지한다.
-        app.game.ui_time += .4
-        picture(app)
-        assert world_clock == (app.game.time,app.game.phase_time,app.game.guard_attack_at,app.game.attack_time)
-        actual_width,actual_height = ctypes.c_int(),ctypes.c_int()
-        assert p.SDL_GetRendererOutputSize(p.renderer,ctypes.byref(actual_width),ctypes.byref(actual_height)) == 0
-        assert (actual_width.value,actual_height.value) == (width,height)
-        data = (ctypes.c_ubyte*(width*height*4))()
-        rect = p.SDL_Rect(0,0,width,height)
-        assert p.SDL_RenderReadPixels(p.renderer,ctypes.byref(rect),p.SDL_PIXELFORMAT_RGBA32,data,width*4) == 0
-        assert len(set(data[::4])) > 16,'capture is still covered by the transition fade'
-        if glyph is not None:
-            (x,y,w,h),color = glyph
-            count = sum(tuple(data[(row*width+col)*4:(row*width+col)*4+3]) == color
-                        for row in range(round(y*height/LH),round((y+h)*height/LH))
-                        for col in range(round(x*width/LW),round((x+w)*width/LW)))
-            assert count >= 12,(name,'HUD glyph pixels missing',count)
-        surface = p.SDL_CreateRGBSurfaceWithFormatFrom(data,width,height,32,width*4,p.SDL_PIXELFORMAT_RGBA32)
-        assert surface
-        try:assert p.IMG_SavePNG(surface,str(app.output/name).encode('utf-8')) == 0
-        finally:p.SDL_FreeSurface(surface)
+    from .check_boulder_render import press,picture,pixels,labels,keys
+    from .check_game_render import regain_focus,inject_key,inject_mouse
+    original,course=app.game,app.test_course
+    view=app.view
     try:
-        check_text()
-        assert GOAL_HUD_RECT[0]+GOAL_HUD_RECT[2] < PHASE_HUD_RECT[0]
-        for width,height in ((1280,800),(960,600)):
+        app.test_course=True
+        for role,family in (('small',b'SUIT'),('font',b'SUIT'),('title',b'Noto Serif KR'),('big',b'Noto Serif KR')):
+            font=getattr(view,role).font
+            assert p.TTF_FontFaceFamilyName(font)==family
+            assert all(p.TTF_GlyphIsProvided32(font,ord(ch)) for ch in '석판을이어두문양밝히세요탈출성공실패낮밤새벽')
+        assert view.text_image('석판을 이어 두 문양을 밝히세요',(255,255,255),'title').w < 390
+        tw,th,mode=ctypes.c_int(),ctypes.c_int(),ctypes.c_int()
+        assert p.SDL_QueryTexture(view.phase_face,None,None,ctypes.byref(tw),ctypes.byref(th))==0
+        assert (tw.value,th.value)==(52*PHASE_SAMPLE,)*2 and PHASE_SAMPLE>=4
+        assert p.SDL_GetTextureScaleMode(view.phase_face,ctypes.byref(mode))==0
+        assert mode.value==p.SDL_ScaleModeLinear
+        assert p.SDL_GetTextureScaleMode(view.logical,ctypes.byref(mode))==0
+        assert mode.value==p.SDL_ScaleModeNearest,'other HUD filtering changed'
+        for name,size in (('phase-dial',(192,192)),('phase-hand',(208,104)),('maze-frame',(624,388)),('maze-stone',(256,256)),('rune-inlays',(256,64))):
+            image=view.images[name]
+            assert (image.w,image.h)==size
+        for width,height in ((1280,800),(960,600),(1280,720)):
             p.SDL_SetWindowSize(p.window,width,height);regain_focus(app)
-            app.test_course = True
-            app.game = game = Game(117,player_clips=app.view.player_catalog['clips'],test_course=True)
-            app.release_input();game.guard_hp = 0
-            picture(app);game.ui_time += .4
-            assert '목표: 중앙 로프에서 F 탈출' in labels(app)
-            assert app.view.text_cache['목표: 중앙 로프에서 F 탈출',ui.TEXT,'font'].w <= 190
-            press(app,p.SDLK_f)
-            assert game.player.torch
-            for _ in range(65):app.update(.05)
-            assert '추천: A 칼날방' in labels(app)
-            # 안내 함수와 그리기가 플레이 기록을 바꾸지 않는다.
-            saved = tuple((set(a),set(b)) for a,b in zip(game.observed_by_phase,game.visited_by_phase))
-            for _ in range(3):picture(app)
-            assert saved == tuple((set(a),set(b)) for a,b in zip(game.observed_by_phase,game.visited_by_phase))
-            capture(f'mvp-guidance-course-{width}.png',width,height)
-            for setup in ('p-reserved','p-open','assembled','crossed','choice-reserved','choice-open'):
-                game.banner_until = 0.
-                if setup == 'p-reserved':game.puzzle_reserved_phase = game.next_phase
-                elif setup == 'p-open':game.puzzle_reserved_phase,game.puzzle_open = None,True
-                elif setup == 'assembled':game.connection.completed = True
-                elif setup == 'crossed':game.path_completed = True
-                elif setup == 'choice-reserved':game.shortcut_choice.select(0);game.shortcut_choice.confirm(game.next_phase)
-                else:game.shortcut_choice.apply_phase(game.next_phase)
-                picture(app)
-                lines = View.course_recommendation(game)
-                for index,line in enumerate(lines):
-                    text = ('추천: ' if index == 0 else '')+line
-                    assert app.view.text_cache[text,ui.MUTED,'small'].w <= 190,(setup,text)
-            press(app,p.SDLK_m)
-            assert not any(text.startswith(('목표:','추천:')) for text in labels(app))
-            press(app,p.SDLK_ESCAPE)
-            game.phase_warning = True
-            assert not any(text.startswith(('목표:','추천:')) for text in labels(app))
-            game.phase_warning = False
-            game.guard_attack_at = game.time+1
-            assert not any(text.startswith(('목표:','추천:')) for text in labels(app))
-            game.guard_attack_at = None
-            for state in ('clear','failed'):
-                game.state = state
-                assert not any(text.startswith(('목표:','추천:')) for text in labels(app))
-            press(app,p.SDLK_r)
-            assert app.game.test_course and not app.game.player.torch
-            assert '목표: 중앙 로프에서 F 탈출' in labels(app)
-            # 실제 P와 석판 방 진입 중에도 탐색 목표를 덮어 쓰지 않는다.
-            app.game = panel = Game(117,player_clips=app.view.player_catalog['clips'],test_course=True)
-            panel.guard_hp = 0;app.release_input()
-            for cell in (panel.puzzle_gate[1],panel.path_entry):
-                panel.player.x,panel.player.y = cell[0]+.5,cell[1]+.5
-                panel.update_visibility();press(app,p.SDLK_f)
-                assert panel.state in ('puzzle','path_room')
-                assert not any(text.startswith(('목표:','추천:')) for text in labels(app))
+            for kind in ('explore','maze','choice','map'):
+                app.game=g=Game(117,player_clips=view.player_catalog['clips'],test_course=True)
+                app.release_input();g.guard_hp=0;g.banner_until=0.
+                if kind in ('maze','choice'):
+                    g.machine.set_state('puzzle',g);g.puzzle_tab=kind
+                elif kind=='map':g.map_open=True
+                picture(app);g.ui_time+=.4
+                saved=(g.time,g.phase_time,set(g.observed),set(g.visited))
+                with patch.object(view,'image',wraps=view.image) as images,patch.object(view,'hud_phase',wraps=view.hud_phase) as dial:
+                    text=labels(app)
+                assert dial.call_count==1,(kind,dial.call_count)
+                assert not any(c.args[0]=='phase-dial' for c in images.call_args_list)
+                expected=(6,2,52,52) if kind!='explore' else PHASE_HUD_RECT
+                assert view.phase_rect==expected,view.phase_rect
+                assert not any(t.startswith(('목표:','추천:')) for t in text)
+                with patch.object(view,'text',wraps=view.text) as drawn:view.hud_phase(g)
+                assert not drawn.called
+                assert saved==(g.time,g.phase_time,set(g.observed),set(g.visited))
+                if kind=='explore':
+                    a=pixels(app)
+                    g.phase_time=35.;picture(app);b=pixels(app)
+                    cx,cy,cw,ch=PHASE_HUD_RECT
+                    count=sum(a[(y*1280+x)*4:(y*1280+x)*4+3]!=b[(y*1280+x)*4:(y*1280+x)*4+3]
+                              for y in range(cy*2,(cy+ch)*2) for x in range(cx*2,(cx+cw)*2))
+                    assert count>20,'phase needle did not advance'
+                    if width==1280:check_pointer_image(app,b)
+                    colors=[]
+                    for phase in range(3):
+                        g.phase=phase;g.phase_time=0.;g.phase_warning=False
+                        picture(app);plain=pixels(app)
+                        g.phase_warning=True;picture(app);warning=pixels(app)
+                        samples=[]
+                        for sector in range(3):
+                            angle=-math.pi/2+(sector+.5)*math.tau/3
+                            px=round((cx+cw/2+math.cos(angle)*21.2)*2)
+                            py=round((cy+ch/2+math.sin(angle)*21.2)*2)
+                            offset=(py*1280+px)*4
+                            sample=tuple(plain[offset:offset+3])
+                            assert sample==PHASE_BANDS[sector][sector==phase],(phase,sector,sample)
+                            assert sample==tuple(warning[offset:offset+3]),'warning recolored a phase band'
+                            samples.append(sample)
+                        assert samples[0][0]>samples[0][1]>samples[0][2]
+                        assert samples[1][2]>samples[1][0]+20
+                        assert samples[2][0]>samples[2][1]+30
+                        colors.append(samples)
+                    for sector in range(3):
+                        assert sum(colors[sector][sector])>sum(colors[(sector+1)%3][sector])*1.2
+                    g.phase=0;g.phase_time=0.;g.phase_warning=False
+
+
+                if kind in ('maze','choice'):view.capture(app.output/f'stone-{kind}-{width}.png')
+            for reverse in (False,True):
+                app.game=g=Game(117,player_clips=view.player_catalog['clips'],test_course=True)
+                g.guard_hp=0;g.path_completed=reverse;app.release_input()
+                cell=g.path_exit if reverse else g.path_entry
+                g.player.x,g.player.y=cell[0]+.43,cell[1]+.57
+                entry=(g.player.x,g.player.y,g.player.direction,g.player.screen_facing)
+                press(app,p.SDLK_f)
+                for _ in range(21):app.update(.05)
+                assert g.path_intro_open and g.world_path.stage=='active'
+                assert g.player.screen_facing==('nw' if reverse else 'se')
+                saved=(g.time,g.phase_time,g.world_path.elapsed,g.player.x,g.player.y,g.player.stamina)
+                inject_key(p.SDLK_w);app.handle_events()
+                for _ in range(24):app.update(.05)
+                assert saved==(g.time,g.phase_time,g.world_path.elapsed,g.player.x,g.player.y,g.player.stamina)
+                assert not g.pick_connection(0) and not g.rotate_connection()
+                event=p.SDL_Event();event.type=p.SDL_WINDOWEVENT;event.window.event=p.SDL_WINDOWEVENT_FOCUS_LOST
+                p.SDL_PushEvent(event);app.handle_events();press(app,p.SDLK_RETURN)
+                assert g.path_intro_open
+                app.update(.05)
+                assert saved==(g.time,g.phase_time,g.world_path.elapsed,g.player.x,g.player.y,g.player.stamina)
+                regain_focus(app)
+                press(app,p.SDLK_RETURN);assert g.path_intro_seen and not g.path_intro_open
+                position=g.player.x,g.player.y
+                app.update(.05)
+                assert (g.player.x,g.player.y)==position and g.time>saved[0] and not app.held
+                inject_key(p.SDLK_w,False);app.handle_events()
                 press(app,p.SDLK_ESCAPE)
-            app.test_course = False
-            app.game = game = Game(0,player_clips=app.view.player_catalog['clips'])
-            app.release_input();picture(app);game.ui_time += .4
-            text = labels(app)
-            assert '목표: 중앙 로프에서 F 탈출' in text and not any(value.startswith('추천:') for value in text)
-            capture(f'mvp-guidance-general-{width}.png',width,height)
-            print(f'PASS: {width}x{height} SDL torch changes course recommendation, all guidance text fits, map/warning hiding, R reset and general-only goal; no fog/visit changes.')
-            # 같은 공격 예고를 실제 AI 갱신으로 만들고 두 퍼즐 화면에서 확인한다.
-            app.test_course = True
-            for kind in ('choice','maze'):
-                app.game = game = Game(117,player_clips=app.view.player_catalog['clips'],test_course=True)
-                app.release_input()
-                cell = game.choice_start if kind == 'choice' else game.puzzle_gate[1]
-                game.player.x,game.player.y = cell[0]+.5,cell[1]+.5
-                game.guard = cell;game.update_visibility();press(app,p.SDLK_f)
-                assert game.state == 'puzzle' and game.puzzle_tab == kind
-                for _ in range(math.ceil(GUARD_DETECT_SECONDS/.02)):
-                    app.update(.02)
-                assert game.guard_attack_at is not None
-                assert '수호자 공격 예고' in labels(app)
-                if kind == 'choice':
-                    title = app.view.text_cache['숏컷 경로 선택',ui.TEXT,'title']
-                    warning = app.view.text_cache['수호자 공격 예고',(239,164,109),'font']
-                    assert 320+title.w/2+8 < 480-warning.w/2
-                    capture(f'mvp-guidance-choice-warning-{width}.png',width,height,
-                            ((420,51,120,20),(239,164,109)))
-            # 실제 SDL 상대 이동으로 옆과 뒤를 봐도 좌우 기준은 입장 정면이다.
-            app.game = game = Game(117,player_clips=app.view.player_catalog['clips'],test_course=True)
-            app.release_input();game.guard_hp = 0
-            x,y = game.boulder_entry;game.player.x,game.player.y = x+.5,y+.5
-            game.update_visibility();press(app,p.SDLK_f)
-            assert game.state == 'trap' and game.trap_kind == 'boulder'
-            room = game.boulder_room
-            original_position = room.x,room.z
-            def motion(relative_x):
-                event=p.SDL_Event();event.type=p.SDL_MOUSEMOTION;event.motion.xrel=relative_x
-                assert p.SDL_PushEvent(event)==1
-                app.handle_events()
-            motion(0)
-            for quarter in (1,2):
-                motion(600)
-                assert abs(abs(room.yaw)-quarter*math.pi/2) < 1e-6
-                assert (room.x,room.z) == original_position
-                text = labels(app)
-                status = next(value for value in text if '(입장 방향 기준)' in value)
-                assert '왼쪽 → 오른쪽' in status
-                assert app.view.text_cache[status,(228,204,153),'font'].w < 440
-            capture(f'mvp-guidance-boulder-back-{width}.png',width,height,
-                    ((12,350,450,24),(228,204,153)))
-            print(f'PASS: {width}x{height} actual guardian windup is visible on both puzzle panels; SDL 90/180 look keeps entry-relative rock direction and clear HUD spacing.')
+                assert (g.player.x,g.player.y,g.player.direction,g.player.screen_facing)==entry
+                press(app,p.SDLK_f)
+                for _ in range(21):app.update(.05)
+                assert not g.path_intro_open
+                press(app,p.SDLK_ESCAPE)
+            app.game=g=Game(117,player_clips=view.player_catalog['clips'],test_course=True);g.guard_hp=0
+            g.player.x,g.player.y=g.path_entry[0]+.5,g.path_entry[1]+.5;app.release_input()
+            press(app,p.SDLK_f)
+            for _ in range(21):app.update(.05)
+            press(app,p.SDLK_ESCAPE);assert not g.path_intro_seen
+            press(app,p.SDLK_f)
+            for _ in range(21):app.update(.05)
+            assert g.path_intro_open
+            rect=PATH_INTRO_CONFIRM_RECT
+            inject_mouse(p.SDL_MOUSEBUTTONDOWN,(rect[0]+rect[2]/2,rect[1]+rect[3]/2));app.handle_events()
+            assert not g.path_intro_open
+            inject_mouse(p.SDL_MOUSEMOTION,room_screen(-2.5,-.5));app.handle_events()
+            inject_mouse(p.SDL_MOUSEBUTTONUP,room_screen(-2.5,-.5));app.handle_events()
+            assert g.connection.held is None
+            # R during the modal restarts; R after confirmation still rotates slabs.
+            press(app,p.SDLK_ESCAPE);press(app,p.SDLK_r)
+            fresh=app.game;fresh.guard_hp=0
+            fresh.player.x,fresh.player.y=fresh.path_entry[0]+.5,fresh.path_entry[1]+.5
+            press(app,p.SDLK_f)
+            for _ in range(21):app.update(.05)
+            assert fresh.path_intro_open
+            press(app,p.SDLK_r)
+            assert app.game is not fresh and not app.game.path_intro_seen and not app.game.path_intro_open
+            print(f'PASS: {width}x{height} one native smooth gold/navy/red dial with current band brightness and unchanged warning hues; no dial text/goal/recommendation/seconds, official fonts/assets; both entry facings and paused card, Enter/mouse/Esc/re-entry/R without held-input leak.')
     finally:
         p.SDL_SetWindowSize(p.window,1280,800)
-        app.test_course = original_course
-        app.game = original;app.release_input();regain_focus(app);picture(app)
-
-
-if __name__ == '__main__':
-    check_text()
+        app.game=original;app.test_course=course;app.release_input();regain_focus(app);picture(app)

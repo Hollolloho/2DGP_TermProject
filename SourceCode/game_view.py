@@ -1,5 +1,6 @@
 """Quarter-view exploration and fixed-front 2D-perspective trap rendering."""
 from bisect import bisect_right
+from functools import lru_cache
 import ctypes
 from itertools import accumulate
 import json
@@ -19,9 +20,17 @@ from . import ui_theme as ui
 
 LW, LH, SCALE = LOGICAL_WIDTH, LOGICAL_HEIGHT, 2
 MAP_RECT = (0, 0, LW, LH)
-PHASE_HUD_RECT = (222, 8, 196, 28)
-GOAL_HUD_RECT = (8, 6, 206, 25)
-VITALS_HUD_RECT = (15, 348, 138, 44)
+PHASE_HUD_RECT = (294, 2, 52, 52)
+PHASE_BANDS = (((145,119,76),(188,158,100)),
+               ((64,78,97),(89,108,132)),
+               ((119,69,57),(160,95,76)))
+PHASE_FRAME = (27, 29, 31)
+PHASE_EDGE = (104, 94, 76)
+PHASE_SAMPLE = 8
+PATH_INTRO_CONFIRM_RECT = (240, 229, 160, 30)
+VITALS_HUD_RECT = (6, 348, 147, 44)
+ACTION_HUD_Y = 351
+MAP_CONTROL_RECT = (LW-ui.SAFE-100, ACTION_HUD_Y, 100, 22)
 PUZZLE_OFFSET_X = 60
 BOULDER_SIGN_SCALE = .125
 BOULDER_SIGN_HEIGHT = 20
@@ -37,16 +46,19 @@ PLAYER_ATLAS_DIR = Path('sprite/quarter/player_explorer_attack_v2')
 
 
 class View:
-    def __init__(self, root, *, approved_locomotion=True):
+    def __init__(self, root, *, approved_locomotion=True, course_entrances=False):
         self.root = Path(root)
+        self.course_entrances = course_entrances
         self.images, self.effects = {}, {}
         self.text_cache={}
         self.atlases = {}
-        self.small = p.load_font('C:/Windows/Fonts/malgun.ttf', 10)
-        self.font = p.load_font('C:/Windows/Fonts/malgun.ttf', 12)
-        self.hud_font = p.load_font('C:/Windows/Fonts/malgunbd.ttf', 13)
-        self.title = p.load_font('C:/Windows/Fonts/malgunbd.ttf', 17)
-        self.big = p.load_font('C:/Windows/Fonts/malgunbd.ttf', 46)
+        self.small = p.load_font(str(self.root/'sprite/fonts/SUIT/SUIT-Regular.ttf'), 10)
+        self.font = p.load_font(str(self.root/'sprite/fonts/SUIT/SUIT-Regular.ttf'), 12)
+        self.hud_font = p.load_font(str(self.root/'sprite/fonts/SUIT/SUIT-Regular.ttf'), 13)
+        self.title = p.load_font(str(self.root/'sprite/fonts/NotoSerifKR/NotoSerifKR.ttf'), 17)
+        self.big = p.load_font(str(self.root/'sprite/fonts/NotoSerifKR/NotoSerifKR.ttf'), 46)
+        self.interact_font = p.load_font(str(self.root/'sprite/fonts/Pretendard/Pretendard-SemiBold.otf'), 36)
+        self.passage_font = p.load_font(str(self.root/'sprite/fonts/NotoSerifKR/NotoSerifKR.ttf'), 48)
         player = PLAYER_ATLAS_DIR
         self.player_catalog = json.loads((self.root/player/'explorer.json').read_text(encoding='utf-8'))
         directions = self.player_catalog['world_direction_to_screen']
@@ -65,6 +77,11 @@ class View:
             self.atlases[name] = data['frames']
             if name == 'guardian':
                 self.guardian_clips = data['clips']
+        if course_entrances:
+            directory = Path('sprite/quarter/course_entrances_v1')
+            data = json.loads((self.root/directory/'catalog.json').read_text(encoding='utf-8'))
+            self.images['course-entrances'] = self.load(directory/data['image'], pixel=True)
+            self.atlases['course-entrances'] = data['frames']
         torch = Path('sprite/topdown/effects/torch')
         self.effects['torch'] = json.loads((self.root/torch.with_suffix('.json')).read_text())
         self.images['torch'] = self.load(torch.with_suffix('.png'), pixel=True)
@@ -73,19 +90,35 @@ class View:
         self.dagger_frame_starts_ms = tuple(self.dagger_fx['frame_starts_ms'])
         self.dagger_end_ms = self.dagger_fx['start_ms']+self.dagger_fx['duration_ms']
         self.images['dagger-slash'] = self.load(dagger_dir/self.dagger_fx['image'], pixel=True)
-        self.images['mouse-maze-panel'] = self.load('sprite/ui/mouse-maze-panel.png')
+        for name, filename in (('ui-puzzle', 'puzzle-frame.png'), ('ui-map', 'map-frame.png'),
+                               ('ui-surface', 'slate-surface.png'), ('ui-icons', 'icons.png')):
+            self.images[name] = self.load(ui.ART_DIR/filename)
+        for name,filename in (('phase-dial','phase-dial.png'),('phase-hand','phase-hand.png'),('interact-f-key','interact-f-key.png'),('maze-frame','mouse-maze-frame.png'),
+                              ('maze-stone','mouse-maze-stone.png'),('rune-inlays','rune-inlays.png')):
+            self.images[name] = self.load(ui.ART_DIR/filename)
         self.images['boulder-warning-wall'] = self.load('sprite/quarter/props_v1/boulder-warning-wall-east.png')
         self.logical = self.target(LW, LH)
         self.display = self.target(LW*SCALE, LH*SCALE)
         self.display_ready = False
+        # Only the dial is supersampled; world/HUD texture filtering is unchanged.
+        self.phase_face = self.target(52*PHASE_SAMPLE, 52*PHASE_SAMPLE)
+        p.SDL_SetTextureScaleMode(self.phase_face, p.SDL_ScaleModeLinear)
+        self.phase_rect = None
+        self.interaction_prompt = self.interaction_prompt_rect = None
+        self.arrival_notice = None
+        self.arrival_opacity = 1.
+        self.native_trap = False
+        self.phase_light = 1.
         self.corridor = Corridor(self)
         # Share opaque stone textures and prepare the room before the game loop.
         # Entering C no longer decodes six large PNGs in a visible frame.
         from .six_lane_view import SixLaneView
         self.boulder_scene = SixLaneView(p, LW*SCALE, LH*SCALE, top=30*SCALE,
-            images={name:self.images['raw_'+name] for name in ('wall','floor','ceiling')})
+            images={name:self.images['raw_'+name] for name in ('wall','floor','ceiling')},
+            exit_art=self.course_exit_art('boulder'))
         self.connection_pointer = None
         self.choice_focus, self.choice_hover = 0, None
+        self.map_hover = False
         self.origin, self.world_scale = (0, 0), 1
         self.camera, self.camera_game = None, None
         self.light_game, self.light_time, self.torch_light = None, 0., 0.
@@ -185,8 +218,26 @@ class View:
                 self.text_cache.pop(next(iter(self.text_cache)))
         return image
 
-    def text(self, text, x, y, color=ui.TEXT, size='small', center=False, right=False):
+    def text(self, text, x, y, color=ui.TEXT, size='small', center=False, right=False, native_scale=None, native_opacity=1.):
         image = self.text_image(text,color,size)
+        if native_scale is not None:
+            w,h = image.w*native_scale,image.h*native_scale
+            x = x-w/2 if center else x-w if right else x
+            p.SDL_SetTextureScaleMode(image.texture,p.SDL_ScaleModeLinear)
+            try:
+                # Only this native prompt gets a one-pixel shadow, without a box.
+                p.SDL_SetTextureColorMod(image.texture,0,0,0)
+                p.SDL_SetTextureAlphaMod(image.texture,round(180*native_opacity))
+                d = 2*native_scale
+                assert p.SDL_RenderCopyF(p.renderer,image.texture,None,p.SDL_FRect(x+d,y-h/2+d,w,h))==0
+                level = round(255*self.phase_light)
+                p.SDL_SetTextureColorMod(image.texture,level,level,level)
+                p.SDL_SetTextureAlphaMod(image.texture,round(255*native_opacity))
+                assert p.SDL_RenderCopyF(p.renderer,image.texture,None,p.SDL_FRect(x,y-h/2,w,h))==0
+            finally:
+                p.SDL_SetTextureColorMod(image.texture,255,255,255)
+                p.SDL_SetTextureAlphaMod(image.texture,255)
+            return
         image.draw(x if center else x-image.w/2 if right else x+image.w/2,LH-y)
 
     def attack_frame_index(self, game):
@@ -388,12 +439,26 @@ class View:
                 return cell[0]+.5,cell[1]+.5,facing
         return cell[0]+.5,cell[1]+.5,'south'
 
-    def shortcut(self, x, y, facing, arrival, tint):
-        frame = ('trap_arrival_' if arrival else 'trap_entry_')+facing
-        self.atlas(x, y, 'shortcuts', frame, tint)
+    def course_exit_art(self, kind):
+        if self.course_entrances:
+            return (self.images['course-entrances'],
+                    self.atlases['course-entrances'][kind+'_front_open'])
+
+    def entrance_frame(self, kind, opened, facing):
+        state = 'open' if opened else 'closed'
+        if self.course_entrances:
+            return 'course-entrances', f'{kind}_{state}_{facing}'
+        return 'shortcuts', f'puzzle_{state}_{facing}'
+
+    def shortcut(self, x, y, facing, arrival, tint, kind='blade'):
+        if self.course_entrances:
+            atlas, frame = self.entrance_frame(kind, True, facing)
+        else:
+            atlas, frame = 'shortcuts', ('trap_arrival_' if arrival else 'trap_entry_')+facing
+        self.atlas(x, y, atlas, frame, tint)
 
     def path_door(self, x, y, facing, opened, tint):
-        self.atlas(x,y,'shortcuts',f'puzzle_{"open" if opened else "closed"}_{facing}',tint)
+        self.atlas(x,y,*self.entrance_frame('slab',opened,facing),tint)
 
     @staticmethod
     def boulder_sign_mount(game):
@@ -507,7 +572,7 @@ class View:
         in_exploration_view = game.state == 'explore' and not game.reveal_all
         drawn_cells = {(x, y) for y in range(ROWS) for x in range(COLS)} if game.reveal_all else game.observed
         sign_mount = self.boulder_sign_mount(game)
-        sign_visible = (sign_mount is not None and (game.boulder_entry in game.visible or game.reveal_all)
+        sign_visible = (not self.course_entrances and sign_mount is not None and (game.boulder_entry in game.visible or game.reveal_all)
                         and (game.reveal_all or game.clear_line_to(*sign_mount[:2])))
         if sign_visible:
             # 타일 중심이 가려져도 통로 쪽 동향 면은 보인다. 표지가 공중에 뜨지 않게 벽도 그린다.
@@ -542,15 +607,14 @@ class View:
                 _, near, _ = gate
                 facing = {(0, 1): 'south', (1, 0): 'east', (0, -1): 'north', (-1, 0): 'west'}
                 direction = facing[near[0]-x, near[1]-y]
-                state = 'open' if game.puzzle_open else 'closed'
-                place(self.atlas, x+.5, y+.5, 'shortcuts', f'puzzle_{state}_{direction}',
+                place(self.atlas, x+.5, y+.5, *self.entrance_frame('maze',game.puzzle_open,direction),
                       self.tile_tint(game, x, y))
                 continue
             if (x,y) in choice_gates:
                 index,before = choice_gates[x,y]
                 facing = {(0,1):'south',(1,0):'east',(0,-1):'north',(-1,0):'west'}[before[0]-x,before[1]-y]
-                state = 'open' if game.shortcut_choice.opened and game.shortcut_choice.selected == index else 'closed'
-                place(self.atlas,x+.5,y+.5,'shortcuts',f'puzzle_{state}_{facing}',self.tile_tint(game,x,y))
+                opened = game.shortcut_choice.opened and game.shortcut_choice.selected == index
+                place(self.atlas,x+.5,y+.5,*self.entrance_frame(f'route{index+1}',opened,facing),self.tile_tint(game,x,y))
                 continue
             if game.grid[y][x]:
                 mask = self.wall_mask(game, x, y)
@@ -601,7 +665,8 @@ class View:
             if cell is None or (cell not in game.visible and not game.reveal_all):
                 continue
             x, y, facing = self.shortcut_mount(game, cell)
-            place(self.shortcut, x, y, facing, arrival, self.tile_tint(game, *cell), depth=sum(cell)+1)
+            place(self.shortcut, x, y, facing, arrival, self.tile_tint(game, *cell),
+                  'blade' if label in ('A','B') else 'boulder', depth=sum(cell)+1)
             if arrival and in_exploration_view:
                 arch_x, arch_y = self.world(x, y)
                 if abs(arch_x-player_x) < 40 and 0 < arch_y-player_y <= 48:
@@ -647,66 +712,82 @@ class View:
         if game.trap_kind == 'boulder':
             if self.boulder_scene is None:
                 from .six_lane_view import SixLaneView
-                self.boulder_scene = SixLaneView(p, LW*SCALE, LH*SCALE, top=30*SCALE)
+                self.boulder_scene = SixLaneView(p, LW*SCALE, LH*SCALE, top=30*SCALE,
+                                                  exit_art=self.course_exit_art('boulder'))
             self.boulder_scene.draw_scene(game.boulder_room)
         else:
             self.corridor.draw(game)
 
-    def hud_room_header(self, game, title, route):
-        self.rectangle(0,0,640,30,(12,18,22,235))
-        self.text('HP',12,14,(207,202,184))
-        self.rectangle(33,11,80,5,(48,45,41))
-        self.rectangle(33,11,game.player.hp*.8,5,(169,83,64))
-        self.text('ST',126,14,(207,202,184))
-        self.rectangle(148,11,70,5,(48,45,41))
-        self.rectangle(148,11,game.player.stamina*.7,5,(113,143,106))
-        self.text(title,272,15,(217,198,154),size='font')
-        self.text(f'{PHASES[game.phase]} {math.ceil(PHASE_SECONDS-game.phase_time):02d}s',417,14,(217,190,131))
-        self.text(route,537,14,(134,192,179))
+    def hud_room_header(self, game, title, detail):
+        self.hud_phase(game)
+        self.hud_chip(title, ui.SAFE, 8, align='left', accent=ui.BRASS)
+        if detail:self.hud_chip(detail, LW-ui.SAFE, 8, align='right', color=ui.MUTED)
+        self.hud_vitals(game)
+        self.hud_chip('Esc  복귀', LW-ui.SAFE, ACTION_HUD_Y, align='right', color=ui.MUTED)
+        if game.time-game.trap_entered_at < 3.:
+            self.hud_chip('W/S 전후 · A/D 좌우 · Shift 달리기 · 마우스 회전',
+                          LW/2, 377, color=ui.MUTED, size='small', height=18)
+
+    def hud_room_notice(self, game):
+        if game.phase_warning:
+            self.hud_chip('미로 변형 시 입장 전 위치로 복귀', LW/2, 62,
+                          color=ui.DANGER, accent=ui.DANGER)
+        elif game.time < game.banner_until:
+            self.hud_chip(game.banner, LW/2, 62, accent=ui.BRASS)
 
     def hud_boulder(self, game):
-        from .six_lane_trap import CYCLE_SECONDS, LANE_COUNT, LENGTH
+        from .six_lane_trap import LENGTH
         room = game.boulder_room
-        self.hud_room_header(game, '교차 경사 돌방', 'C → D')
-        self.rectangle(0,348,640,52,(12,18,22,235))
-        lane = room.next_lane
-        if lane is None:
-            status = '여섯 구간 통과 · 정면 출구로 이동'
-        else:
-            arrow = '왼쪽 → 오른쪽' if lane%2 == 0 else '오른쪽 → 왼쪽'
-            status = f'다음 {lane+1}/{LANE_COUNT} 구간 · {arrow} (입장 방향 기준)'
-        self.text(status,16,361,(228,204,153),size='font')
-        self.text(f'돌 주기 {CYCLE_SECONDS:.2f}초',472,361,(227,158,111),size='font')
-        self.text('시선 기준 W/S 전후  A/D 좌우  Shift 달리기  마우스 회전  Esc 복귀',16,382,(202,199,179))
-        self.rectangle(0,397,640,3,(28,32,31))
-        self.rectangle(0,397,640*min(1.,room.z/LENGTH),3,(179,151,94))
-        if room.exit_nearby():
-            self.rectangle(250,306,140,26,(13,17,18,220))
-            self.text('F  정면 출구 이용',265,319,(242,219,148),size='font')
-        if game.phase_warning:
-            self.text('곧 미로 변형 · 입장 전 위치로 복귀',190,69,(239,183,104),size='font')
+        self.hud_room_header(game, 'C → D', '')
+        if room.exit_nearby() == 'front':
+            self.hud_chip('F  정면 출구', LW/2, ACTION_HUD_Y, color=ui.FOCUS, accent=ui.BRASS)
+        self.hud_room_progress(room.z/LENGTH)
+        self.hud_room_notice(game)
 
     def hud_trap(self, game):
-        self.hud_room_header(game, '칼날의 통로', 'A → B')
-        self.rectangle(0,397,640,3,(28,32,31))
-        self.rectangle(0,397,640*game.trap_progress,3,(179,151,94))
-        self.rectangle(157,368,326,22,(13,17,18,210))
-        self.text('마우스 좌우 회전   WASD 이동   Shift 달리기',173,380,(224,212,183))
-        self.text(f'출구까지 {max(0,TRAP_LENGTH*(1-game.trap_progress)):.1f} m',535,379,(205,196,166))
         flash=max(0,1-(game.time-game.trap_hit_at)/.2)
         if flash:
-            self.rectangle(0,30,640,367,(145,30,18,round(75*flash)))
-        if game.time<game.banner_until:
-            self.rectangle(145,35,350,21,(12,16,18,205))
-            self.text(game.banner,155,45,(221,203,165))
-        if game.phase_warning:
-            self.text('곧 미로 변형 · 입장 전 위치로 복귀',190,69,(239,183,104),size='font')
+            self.rectangle(0,0,LW,LH,(145,30,18,round(75*flash)))
+        self.hud_room_header(game, 'A → B', '')
+        if game.trap_progress > .88:
+            self.hud_chip('정면 출구로 이동', LW/2, ACTION_HUD_Y, color=ui.FOCUS)
+        self.hud_room_progress(game.trap_progress)
+        self.hud_room_notice(game)
+
+    def hud_room_progress(self, progress):
+        self.rectangle(ui.SAFE,397,LW-2*ui.SAFE,2,ui.TRACK)
+        self.rectangle(ui.SAFE,397,(LW-2*ui.SAFE)*max(0.,min(1.,progress)),2,ui.BRASS)
 
     def hud_panel(self, rect, accent=None):
         x,y,w,h = rect
         self.rectangle(x,y,w,h,ui.SURFACE)
+        self.image('ui-surface',rect,alpha=92)
         self.line(x,y+h-1,x+w-1,y+h-1,ui.RULE)
         if accent is not None:self.rectangle(x,y,2,h,accent)
+
+    def hud_icon(self, name, x, y, size):
+        self.image('ui-icons',(x,y,size,size),ui.ICONS[name])
+
+    def hud_chip(self, label, x, y, *, color=ui.TEXT, size='font', align='center', accent=None, height=22, icon=None):
+        icon_space = 17 if icon else 0
+        width = self.text_image(label,color,size).w+2*ui.GAP+icon_space
+        if align == 'center':
+            x -= width/2
+        elif align == 'right':
+            x -= width
+        x = max(ui.SAFE,min(LW-ui.SAFE-width,round(x)))
+        self.hud_panel((x,y,width,height),accent=accent)
+        if icon:
+            self.hud_icon(icon,x+ui.GAP,y+(height-13)/2,13)
+        self.text(label,x+ui.GAP+icon_space,y+height/2,color,size=size)
+
+    def hud_map_control(self, opened):
+        x,y,w,h = MAP_CONTROL_RECT
+        color = ui.FOCUS if self.map_hover else ui.MUTED
+        self.hud_panel(MAP_CONTROL_RECT, accent=ui.BRASS if self.map_hover else None)
+        self.hud_icon('map',x+ui.GAP,y+4,14)
+        self.text('M / Esc  닫기' if opened else 'M  지도', x+(w+16)/2, y+h/2,
+                  color, size='font', center=True)
 
     def interaction_hint(self, game):
         if game.state != 'explore' or game.map_open:
@@ -738,8 +819,10 @@ class View:
 
         for y,name,value,height,color in ((356,'HP',game.player.hp,6,ui.HEALTH),
                                           (370,'ST',game.player.stamina,4,ui.STAMINA)):
+            self.hud_icon('health' if name == 'HP' else 'stamina',6,y-5,10)
             label(name,16,y)
-            label(f'{int(value):3d}',150,y,right=True)
+            critical = name == 'HP' and value <= 25
+            label(f'{int(value):3d}',150,y,ui.DANGER if critical else ui.TEXT,right=True)
             self.rectangle(39,y-height/2-1,86,height+2,(8,11,12))
             self.rectangle(40,y-height/2,84,height,ui.TRACK)
             fill = round(84*max(0.,min(1.,value/100)))
@@ -747,61 +830,77 @@ class View:
                 self.rectangle(40,y-height/2,fill,height,color)
 
     @staticmethod
-    def course_recommendation(game):
-        if (not game.test_course or game.state != 'explore' or game.map_open
-                or game.phase_warning or game.guard_attack_at is not None):
-            return ()
-        if game.time < game.banner_until and not game.banner.startswith('횃불에 접근해 F'):
-            return ()
-        choice = game.shortcut_choice
-        if choice.opened:
-            return (f'{choice.selected+1}번 문 통과','중앙 로프에서 F')
-        if choice.selected is not None:
-            return (f'다음 시간대에 {choice.selected+1}번 문 이용',)
-        if game.path_completed:
-            return ('길의 방 통과','U에서 두 경로 비교')
-        if choice.preview is not None:
-            return ('U에서 두 경로 비교',)
-        if game.connection.completed:
-            return ('L 석판 연결됨','다시 들어가 맞은편까지 걷기')
-        if game.puzzle_open:
-            return ('P 통과 · L 석판 방에서','연결 후 직접 걷기')
-        if game.puzzle_reserved_phase is not None:
-            return ('다음 시간대에 P 문 이용',)
-        if game.puzzle.progress:
-            return ('P 마우스 문 풀이 계속',)
-        if game.boulder_completed:
-            return ('D 도착 · 다음 P 마우스 문',)
-        if game.trap_completed:
-            return ('B 도착 · 다음 C 돌방',)
-        if game.player.torch:
-            return ('A 칼날방',)
-        return ('횃불에 다가가 F',)
+    @lru_cache(maxsize=16)
+    def ring_data(cx, cy, radius, width, start, sweep, color):
+        count = max(1,math.ceil(abs(sweep)*10))
+        packed = []
+        for i in range(count):
+            points = [(cx+math.cos(angle)*r,cy+math.sin(angle)*r)
+                      for angle,r in ((start+sweep*i/count,radius-width/2),
+                                      (start+sweep*i/count,radius+width/2),
+                                      (start+sweep*(i+1)/count,radius+width/2),
+                                      (start+sweep*(i+1)/count,radius-width/2))]
+            packed.extend(VERTEX.pack(*points[j],*color,255,0.,0.) for j in (0,1,2,0,2,3))
+        return b''.join(packed)
 
-    def hud_guidance(self, game):
-        if (game.state != 'explore' or game.map_open or game.phase_warning
-                or game.guard_attack_at is not None):
-            return
-        goal = '목표: 중앙 로프에서 F 탈출'
-        self.rectangle(8,8,self.text_image(goal,ui.TEXT,'font').w+16,20,(*ui.SURFACE,225))
-        self.text(goal,16,18,ui.TEXT,size='font')
-        lines = self.course_recommendation(game)
-        if lines and self.interaction_hint(game) is None:
-            values = [('추천: ' if index == 0 else '')+line for index,line in enumerate(lines)]
-            width = max(self.text_image(value,ui.MUTED,'small').w for value in values)+16
-            self.rectangle(8,36,width,10+15*len(lines),(*ui.SURFACE,225))
-            for index,value in enumerate(values):self.text(value,16,46+index*15,ui.MUTED)
+    def ring_arc(self, cx, cy, radius, width, start, sweep, color):
+        raw = self.ring_data(cx,cy,radius,width,start,sweep,color)
+        buf = ctypes.create_string_buffer(raw)
+        p.SDL_SetRenderDrawBlendMode(p.renderer,p.SDL_BLENDMODE_BLEND)
+        assert p.SDL_RenderGeometry(p.renderer,None,ctypes.cast(buf,ctypes.POINTER(p.SDL_Vertex)),len(raw)//VERTEX.size,None,0)==0
+
+    def hud_phase(self, game):
+        self.phase_rect = (6,2,52,52) if game.state == 'puzzle' or game.map_open else PHASE_HUD_RECT
+        previous = p.SDL_GetRenderTarget(p.renderer)
+        scale = PHASE_SAMPLE
+        center = 26*scale
+        try:
+            # Repaint this small target each frame: SDL can discard target
+            # contents on a window resize even when the current phase is unchanged.
+            p.SDL_SetRenderTarget(p.renderer,self.phase_face)
+            self.clear((*PHASE_FRAME,0))
+            self.ring_arc(center,center,21*scale,8*scale,0,math.tau,PHASE_FRAME)
+            self.ring_arc(center,center,24.65*scale,.55*scale,0,math.tau,PHASE_EDGE)
+            for index,(base,active) in enumerate(PHASE_BANDS):
+                self.ring_arc(center,center,21*scale,5.4*scale,
+                              -math.pi/2+index*math.tau/3+.018,
+                              math.tau/3-.036,active if index==game.phase else base)
+            shifting = game.state == 'shifting'
+            color = ui.DANGER if game.phase_warning or shifting else (172,181,193)
+            progress = min(1.,game.phase_time/PHASE_SECONDS)
+            if shifting:
+                progress = 0. if game.shift_applied else 1.
+                self.ring_arc(center,center,12*scale,scale,-math.pi/2,
+                              math.tau*game.shift_elapsed/SHIFT_SECONDS,color)
+            self.phase_pointer = (-math.pi/2+(game.phase+progress)*math.tau/3,game.phase_warning or shifting)
+        finally:
+            p.SDL_SetRenderTarget(p.renderer,previous)
+
+    def draw_phase(self, viewport):
+        if self.phase_rect is None:return
+        x,y,w,h = self.phase_rect
+        vx,vy,vw,vh = viewport
+        rect = p.SDL_Rect(round(vx+x*vw/LW),round(vy+y*vh/LH),
+                          round(w*vw/LW),round(h*vh/LH))
+        level = round(255*self.phase_light)
+        p.SDL_SetTextureColorMod(self.phase_face,level,level,level)
+        p.SDL_RenderCopy(p.renderer,self.phase_face,None,rect)
+        self.draw_phase_pointer(rect)
+
+    def draw_phase_pointer(self, rect):
+        image = self.images['phase-hand']
+        angle,warning = self.phase_pointer
+        source = p.SDL_Rect(104 if warning else 0,0,104,104)
+        destination = p.SDL_FRect(rect.x,rect.y,rect.w,rect.h)
+        center = p.SDL_FPoint(rect.w/2,rect.h/2)
+        level = round(255*self.phase_light)
+        p.SDL_SetTextureColorMod(image.texture,level,level,level)
+        assert p.SDL_RenderCopyExF(p.renderer,image.texture,source,destination,
+            math.degrees(angle+math.pi/2),center,p.SDL_FLIP_NONE)==0
 
     def hud(self, game, fps=0):
-        remaining = max(0., PHASE_SECONDS-game.phase_time)
+        if game.state != 'puzzle' and not game.map_open:self.hud_phase(game)
         warning = game.phase_warning or game.state == 'shifting'
-        phase = f'곧 {PHASES[game.next_phase]}' if game.phase_warning else PHASES[game.phase]
-        title = '미로 변형 중' if game.state == 'shifting' else f'{phase} · {math.ceil(remaining):02d}초'
-        if game.test_course:title = f'검수 코스 · {title}'
-        self.hud_panel(PHASE_HUD_RECT)
-        self.text(title,320,18,ui.DANGER if warning else ui.TEXT,size='hud_font',center=True)
-        self.rectangle(234,28,172,2,ui.RULE)
-        self.rectangle(234,28,172*remaining/PHASE_SECONDS,2,ui.DANGER if warning else ui.BRASS)
         choice = game.shortcut_choice
         statuses = []
         if game.puzzle_gate:
@@ -818,30 +917,54 @@ class View:
                        and not game.banner.startswith('횃불에 접근해 F')
                        and not (statuses and ('퍼즐 완료' in game.banner or '확정 · 다음' in game.banner)))
             if game.guard_attack_at is not None:
-                self.hud_panel((240,40,384,24),accent=ui.DANGER)
-                self.text('수호자 공격 예고',432,52,ui.DANGER,size='hud_font',center=True)
+                self.hud_chip('수호자 공격 예고', LW-ui.SAFE, 62, align='right',
+                              color=ui.DANGER, accent=ui.DANGER)
             elif message:
-                self.hud_panel((80,40,480,26),accent=ui.BRASS)
-                self.text(game.banner,320,53,ui.TEXT,size='font',center=True)
+                if game.banner in ('칼날 통로 통과','돌방 통과'):
+                    self.arrival_notice = game.banner
+                    self.arrival_opacity = min(1.,max(0.,(game.banner_until-game.time)/.35))
+                else:
+                    self.hud_chip(game.banner, LW/2, 62, accent=ui.BRASS)
             elif statuses and not warning:
-                text = '   |   '.join(statuses)
-                width = self.text_image(text,ui.MUTED,'small').w+2*ui.GAP
-                left = LW-ui.SAFE-width
-                self.hud_panel((left,40,width,22))
-                self.text(text,left+ui.GAP,51,ui.MUTED)
-            self.hud_panel((548,366,76,22))
-            self.text('M  지도',586,377,ui.MUTED,size='font',center=True)
+                self.hud_chip('   |   '.join(statuses), LW-ui.SAFE, 62, align='right',
+                              color=ui.MUTED, size='small')
+            self.hud_map_control(False)
         hint = self.interaction_hint(game)
         if hint:
             cell,label = hint
-            x,y = self.world(cell[0]+.5,cell[1]+.5)
-            x,y = max(66,min(LW-66,x)),max(96,min(282,y-64))
-            boulder = cell == game.boulder_entry
-            if boulder:x,y = max(96,min(LW-96,x)),y-18
-            self.hud_panel((x-88,y-11,176,36) if boulder else (x-56,y-11,112,22),accent=ui.BRASS)
-            self.text(label,x,y,ui.FOCUS,size='font',center=True)
-            if boulder:self.text('돌 접촉 즉사 · 여섯 경사 구간 중앙 횡단',x,y+17,ui.MUTED,center=True)
-        self.hud_guidance(game)
+            action = '입장' if label in ('F 칼날방','F 진입','F 길의 방') else label.removeprefix('F ')
+            self.interaction_prompt = (*self.world(game.player.x,game.player.y),action)
+
+    def draw_interaction_prompt(self, viewport):
+        if self.interaction_prompt is None:return
+        px,py,action = self.interaction_prompt
+        vx,vy,vw,vh = viewport
+        factor = vw/(LW*SCALE)
+        logical_scale = vw/LW
+        glyph = self.text_image(action,ui.TEXT,'interact_font')
+        key,gap,text_scale = 20*factor,5*factor,factor/2
+        width,height = key+gap+glyph.w*text_scale,max(key,glyph.h*text_scale)
+        left = vx+px*logical_scale-18*factor*self.world_scale-width
+        top = vy+py*logical_scale-52*factor*self.world_scale-height/2
+        left = max(vx+ui.SAFE*logical_scale,min(vx+vw-ui.SAFE*logical_scale-width,left))
+        top = max(vy+56*logical_scale,min(vy+(LH-60)*logical_scale-height,top))
+        cy = top+height/2
+        self.interaction_prompt_rect = (left,top,width,height)
+        image = self.images['interact-f-key']
+        level = round(255*self.phase_light)
+        p.SDL_SetTextureColorMod(image.texture,level,level,level)
+        try:
+            assert p.SDL_RenderCopyF(p.renderer,image.texture,None,p.SDL_FRect(left,cy-key/2,key,key))==0
+        finally:
+            p.SDL_SetTextureColorMod(image.texture,255,255,255)
+        self.text(action,left+key+gap,cy,ui.TEXT,size='interact_font',native_scale=text_scale)
+
+    def draw_arrival_notice(self, viewport):
+        if self.arrival_notice is None:return
+        vx,vy,vw,vh = viewport
+        self.text(self.arrival_notice,vx+vw/2,vy+73*vh/LH,ui.TEXT,
+                  size='passage_font',center=True,native_scale=vw/(LW*SCALE)/2,
+                  native_opacity=self.arrival_opacity)
 
     def puzzle_attack_warning(self, game, x, y, *, center=False):
         if game.guard_attack_at is not None:
@@ -852,6 +975,7 @@ class View:
         self.rectangle(x,y,w,h,ui.BRASS if selected else ui.RULE)
         hovered = self.choice_hover == index and enabled and not pending
         self.rectangle(x+2,y+2,w-4,h-4,(29,33,31) if hovered else ui.SURFACE)
+        self.image('ui-puzzle' if h > 40 else 'ui-surface',(x+2,y+2,w-4,h-4),alpha=110)
         if selected:self.rectangle(x+2,y+2,3,h-4,ui.BRASS)
         if self.choice_focus == index and not pending:
             for edge in ((x+5,y+5,w-10,1),(x+5,y+h-6,w-10,1),
@@ -859,30 +983,33 @@ class View:
                 self.rectangle(*edge,ui.FOCUS if enabled else ui.MUTED)
 
     def panel_background(self):
-        # 공통 시간 표시를 남기고 패널 바깥의 장면 조각도 같은 표면으로 덮는다.
-        x,y,w,h = PHASE_HUD_RECT
-        self.rectangle(0,0,LW,y,ui.SURFACE)
-        self.rectangle(0,0,x,y+h+1,ui.SURFACE)
-        self.rectangle(x+w,0,LW-x-w,y+h+1,ui.SURFACE)
-        self.rectangle(0,y+h+1,LW,LH-y-h-1,ui.SURFACE)
+        # Panels cover the complete old frame. Their clock is drawn once last.
+        self.rectangle(0,0,LW,LH,ui.SURFACE)
+        self.image('ui-surface',(0,0,LW,LH),alpha=132)
+
+    @staticmethod
+    def route_label(game, index):
+        route = game.route_options[index]
+        other = game.route_options[1-index]
+        length = '짧은 길' if route.distance < other.distance else '긴 길' if route.distance > other.distance else f'{index+1}번 길'
+        grid = game.layout_for_phase(game.next_phase)
+        grid[route.gate[1]][route.gate[0]] = 0
+        risk = '순찰 구간' if game.route_exposure(route.path,grid) else '엄폐 구간'
+        return length+' · '+risk
 
     def shortcut_overlay(self, game):
         self.panel_background()
-        self.text('숏컷 경로 선택',320,61,ui.TEXT,size='title',center=True)
-        from .maze_model import distances
-        ordinary = distances(game.grid,game.choice_start)[game.choice_goal]
-        self.text(f'U 출발 → V 합류 · 이번 판 하나만 · 다음 {PHASES[game.next_phase]} 개방 · 현재 {ordinary}칸',320,88,ui.MUTED,size='font',center=True)
         pending = game.choice_confirm_requested
         for index,(option,rect) in enumerate(zip(game.route_options,CHOICE_CARD_RECTS)):
             x,y,w,h = rect
             selected = game.shortcut_choice.preview == index
             self.choice_control(rect,index,selected=selected,pending=pending)
-            self.text(option.label+(' · 임시 선택' if selected else ''),x+14,y+18,
+            self.text(self.route_label(game,index),x+14,y+18,
                       ui.FOCUS if selected else ui.TEXT,size='hud_font')
             grid = game.layout_for_phase(game.next_phase)
             grid[option.gate[1]][option.gate[0]] = 0
             exposure = game.route_exposure(option.path,grid)
-            self.text(f'{option.distance}칸 · 기준 노출 {len(exposure)}곳',x+14,y+40,ui.MUTED,size='font')
+            self.text(f'{option.distance}칸',x+14,y+40,ui.MUTED,size='font')
             xs,ys = zip(*option.path)
             left,top = max(0,min(xs)-1),max(0,min(ys)-1)
             right,bottom = min(COLS,max(xs)+2),min(ROWS,max(ys)+2)
@@ -905,12 +1032,10 @@ class View:
         x,y,w,h = CHOICE_CONFIRM_RECT
         enabled = game.shortcut_choice.preview is not None
         self.choice_control(CHOICE_CONFIRM_RECT,2,enabled=enabled,pending=pending)
-        self.text('확정 처리 대기' if pending else '이 경로 확정' if enabled else '먼저 카드를 임시 선택',x+w/2,y+h/2,
+        self.text('처리 중' if pending else f'확정 · 다음 {PHASES[game.next_phase]} 개방' if enabled else '경로를 고르세요',x+w/2,y+h/2,
                   ui.FOCUS if enabled else ui.MUTED,size='hud_font',center=True)
-        self.text('← / → 카드 · Tab 이동 · Enter 실행 · 확정 후 변경 불가 · Esc 닫기',320,332,ui.MUTED,center=True)
+        self.text('← / → 선택 · Enter 확정 · Esc 닫기',320,332,ui.MUTED,center=True)
         self.hud_vitals(game)
-        self.text('붉은 점: 현재 수호자 위치·예정 지형 기준',190,357,ui.MUTED)
-        self.text('이동하는 수호자는 다른 길에서도 만날 수 있음',190,377,ui.MUTED)
         self.puzzle_attack_warning(game,480,61,center=True)
 
     def puzzle_overlay(self, game):
@@ -932,17 +1057,17 @@ class View:
         moss = (188, 205, 154)
         mortar = (32, 26, 22)
         wall_tint = (218, 202, 178)
-        floor_tint = (92, 98, 99)
-        trail_tint = (119, 112, 97)
-        active_tint = (133, 121, 95)
+        floor_tint = (207, 213, 211)
+        trail_tint = (238, 220, 179)
+        active_tint = (255, 231, 175)
 
         def stone(rect, x, y, solid, tint):
-            material = 'raw_wall' if solid else 'raw_floor'
-            self.image(material, rect, (x % 9*130, y % 9*130, 130, 130), tint)
+            variant = (x*3+y)%2
+            self.image('maze-stone',rect,(variant*128,0 if solid else 128,128,128),tint)
 
-        self.image('mouse-maze-panel', (16, 37, 488, 308))
-        self.text('마우스 미로',66,68,parchment,size='title')
-        self.text('Esc 닫기',394,68,muted,size='font')
+        self.image('maze-frame', (16, 37, 488, 308))
+        self.text('마우스 미로',76,68,parchment,size='title')
+        self.text('Esc 닫기',386,68,muted,size='font')
         self.puzzle_attack_warning(game,270,68)
         self.text('좌클릭 드래그 · 1 → 2 → 3 → 도착' if WAYPOINTS else '좌클릭을 누른 채 도착까지 선 잇기',
                   66,94,parchment,size='font')
@@ -1007,9 +1132,9 @@ class View:
             self.rectangle(cx-7,cy-8,14,1,color)
             self.rectangle(cx-7,cy+7,14,1,color)
             self.text(str(index+1),cx,cy,color,size='hud_font',center=True)
-        footer = 336 if WAYPOINTS else 331
+        footer_x,footer_y = 100,359
         if game.puzzle.hit_wall:
-            self.text('연결이 막혔습니다 · 통로로 돌아와 이어 그리기',66,footer,ember,size='font')
+            self.text('연결이 막혔습니다 · 통로로 돌아와 이어 그리기',footer_x,footer_y,ember,size='font')
         elif WAYPOINTS:
             if puzzle.sequence_error:
                 message = f'다음 {puzzle.progress+1}번부터 · 되짚어 순서를 복구하세요'
@@ -1018,9 +1143,9 @@ class View:
             else:
                 target = f'다음 {puzzle.progress+1}번' if puzzle.progress < len(WAYPOINTS) else '도착으로'
                 message = f'{target} · 완료 시 다음 {PHASES[game.next_phase]}에 문 개방'
-            self.text(message,66,footer,ember if puzzle.sequence_error or puzzle.cell == GOAL_CELL else parchment,size='font')
+            self.text(message,footer_x,footer_y,ember if puzzle.sequence_error or puzzle.cell == GOAL_CELL else parchment,size='font')
         else:
-            self.text('완료하면 다음 시간대에 문이 열립니다.',66,footer,parchment,size='font')
+            self.text('완료하면 다음 시간대에 문이 열립니다.',footer_x,footer_y,parchment,size='font')
 
         wall, near, far = game.puzzle_gate
         wx, wy = wall
@@ -1078,24 +1203,17 @@ class View:
         if selected:
             self.room_outline((cx-.5,cy-.5),(253,220,141),lift)
 
-    def room_rune(self, index, x, y, reached):
-        background = (18,23,24)
-        color = ((250,209,116),(144,218,240))[index] if reached else ((197,155,89),(110,165,190))[index]
-        self.rectangle(x-9,y-8,18,16,(*background,255))
-        self.rectangle(x-9,y-8,18,1,(151,210,157) if reached else (80,87,80))
-        if index == 0:
-            for dx,dy in ((-1,-1),(0,-1),(1,-1),(-1,0),(1,0),(-1,1),(0,1),(1,1)):
-                self.line(x+dx*4,y+dy*4,x+dx*6,y+dy*6,color)
-            for dy in range(-2,3):
-                half = 3-abs(dy)
-                self.line(x-half,y+dy,x+half,y+dy,color)
-        else:
-            for dy in range(-5,6):
-                half = math.sqrt(25-dy*dy)
-                self.line(x-half,y+dy,x+half,y+dy,color)
-            for dy in range(-4,5):
-                half = math.sqrt(16-dy*dy)
-                self.line(x+3-half,y-1+dy,x+3+half,y-1+dy,background)
+    def room_rune(self, index, cell, reached):
+        x,y = cell
+        corners = [self.world(x+.17,y+.17),self.world(x+.83,y+.17),
+                   self.world(x+.83,y+.83),self.world(x+.17,y+.83)]
+        left = (index*2+bool(reached))/4
+        uv = ((left,0),(left+.25,0),(left+.25,1),(left,1))
+        raw = b''.join(VERTEX.pack(*corners[j],255,255,255,255,*uv[j]) for j in (0,1,2,0,2,3))
+        buf = ctypes.create_string_buffer(raw)
+        texture = self.images['rune-inlays'].texture
+        p.SDL_SetRenderDrawBlendMode(p.renderer,p.SDL_BLENDMODE_BLEND)
+        assert p.SDL_RenderGeometry(p.renderer,texture,ctypes.cast(buf,ctypes.POINTER(p.SDL_Vertex)),6,None,0)==0
 
     def path_room_scene(self, game):
         self.clear((0,0,0,255))
@@ -1121,18 +1239,18 @@ class View:
             self.line(ax,ay-4,bx,by-4,(174,161,126))
             self.line(ax,ay+1,ax,ay-4,(100,91,70))
             self.line(bx,by+1,bx,by-4,(100,91,70))
-        scene = [(-1.5,self.atlas,(*self.world(-3,1.5),'shortcuts','trap_entry_east',(172,180,151))),
-                 (8.5,self.atlas,(*self.world(6,2.5),'shortcuts','trap_arrival_west',(160,197,166))),
+        for index,cell in enumerate(RUNES):
+            self.room_rune(index,cell,cell in puzzle.reached_runes)
+        from .world_path_room import ENTRY_PLANE, EXIT_PLANE
+        entry_art = (self.entrance_frame('slab',not reverse or puzzle.completed,'east')
+                     if self.course_entrances else ('shortcuts','trap_entry_east'))
+        exit_art = (self.entrance_frame('slab',reverse or puzzle.completed,'west')
+                    if self.course_entrances else ('shortcuts','trap_arrival_west'))
+        scene = [(ENTRY_PLANE+1.5,self.atlas,(*self.world(ENTRY_PLANE,1.5),*entry_art,(172,180,151))),
+                 (EXIT_PLANE+2.5,self.atlas,(*self.world(EXIT_PLANE,2.5),*exit_art,(160,197,166))),
                  (game.player.x+game.player.y,self.player,(*self.world(game.player.x,game.player.y),game))]
         for _,draw,args in sorted(scene,key=lambda item:item[0]):draw(*args)
-        ex,ey = self.world(-3,1.5)
-        ox,oy = self.world(5.7,2.5)
-        self.text('출구' if reverse else '입구 · 후퇴',ex,ey-84,
-                  (161,215,177) if reverse else (207,194,155),size='font',center=True)
-        self.text('입구 · 후퇴' if reverse else '출구',ox+30,oy+18,
-                  (207,194,155) if reverse else (161,215,177),size='font',center=True)
-        self.text('끊긴 길의 방',320,56,(226,211,172),size='hud_font',center=True)
-        self.text('입구 → 두 문양 모두 → 출구 · 문양 순서는 자유',320,319,(189,194,175),size='font',center=True)
+        if game.path_intro_open:return
         status = '석판을 끌어 빈틈에 놓기 · R 회전'
         point = self.connection_pointer
         if puzzle.dragging and point is not None:
@@ -1149,16 +1267,17 @@ class View:
             status = '출구까지 닿았지만 문양이 빠졌습니다 · 두 문양을 지나 연결'
         elif len(puzzle.reached_runes) == len(RUNES):
             status = '두 문양 연결됨 · 길을 출구까지 이어 주세요'
-        for index,cell in enumerate(RUNES):
-            reached = cell in puzzle.reached_runes
-            sx,sy = self.world(cell[0]+.5,cell[1]+.5)
-            self.room_rune(index,sx,sy-11,reached)
-            x = 215+index*150
-            self.room_rune(index,x,337,reached)
-            self.text(('태양' if index == 0 else '초승달')+(' · 연결됨' if reached else ' · 미연결'),
-                      x+15,337,(174,222,180) if reached else (185,187,170),size='font')
         self.text(status,350,364,(231,211,167),size='font',center=True)
         self.text('Esc 들어온 문으로 후퇴 · 맞은편 문을 지나 통과',350,383,(177,180,160),center=True)
+
+    def path_intro(self):
+        self.rectangle(0,0,LW,LH,(0,0,0,160))
+        self.image('ui-puzzle',(112,130,416,145))
+        self.text('석판을 이어 두 문양을 밝히세요',320,171,ui.TEXT,size='title',center=True)
+        self.text('확인 뒤 드래그 · R 회전',320,204,ui.MUTED,size='font',center=True)
+        self.hud_panel(PATH_INTRO_CONFIRM_RECT,ui.BRASS)
+        self.text('확인 · Enter',320,244,ui.FOCUS,size='hud_font',center=True)
+        self.text('Esc  입구로 복귀',320,288,ui.MUTED,size='small',center=True)
 
     def path_entry_fade(self, game):
         t = min(1.,game.world_path.elapsed/ENTER_SECONDS)
@@ -1189,10 +1308,14 @@ class View:
 
     def map_overlay(self, game):
         self.panel_background()
-        self.text(f'{PHASES[game.phase]} 방문 지도',320,58,ui.TEXT,size='title',center=True)
-        self.text('지나간 통로만 표시 · M / Esc 닫기 · 세계 시간은 계속 진행',320,82,ui.MUTED,center=True)
-        step,ox,oy=10,(LW-COLS*10)//2,102
-        self.hud_panel((ox-8,oy-6,COLS*step+16,ROWS*step+12))
+        self.text('방문 지도',320,61,ui.TEXT,size='title',center=True)
+        step,ox,oy=10,(LW-COLS*10)//2,94
+        self.rectangle(ox-8,oy-6,COLS*step+16,ROWS*step+12,ui.MAP_INSET)
+        self.image('ui-map',(ox-8,oy-6,COLS*step+16,ROWS*step+12))
+        for x in range(0,COLS,5):
+            self.line(ox+x*step,oy,ox+x*step,oy+ROWS*step,ui.MAP_GRID)
+        for y in range(0,ROWS,5):
+            self.line(ox,oy+y*step,ox+COLS*step,oy+y*step,ui.MAP_GRID)
         for x,y in game.visited:
             self.rectangle(ox+x*step,oy+y*step,step-1,step-1,(145,143,119))
         if game.trap_discovered:
@@ -1211,36 +1334,45 @@ class View:
             if cell is not None and shown:
                 self.badge('L',ox+(cell[0]+.5)*step,oy+(cell[1]+.5)*step,(151,210,174))
         x,y=game.player.x,game.player.y
-        self.rectangle(ox+x*step-2,oy+y*step-2,5,5,(231,214,156))
+        px,py = ox+x*step,oy+y*step
+        self.rectangle(px-5,py-5,11,11,ui.SURFACE)
+        self.hud_icon('position',px-5,py-5,11)
         self.hud_vitals(game)
-        self.text('노랑: 플레이어 · A/B: 칼날 입구·도착점',190,357,ui.MUTED)
-        self.text('C/D: 돌 입구·도착점 · L: 길의 방',190,377,ui.MUTED)
+        self.hud_icon('position',170,351,12)
+        self.text('현재 위치   A/B 칼날방   C/D 돌방   L 길의 방',184,357,ui.MUTED)
+        self.text('지도를 보는 동안에도 시간 진행',173,377,ui.MUTED)
+        self.hud_map_control(True)
         if game.guard_attack_at is not None:
             self.text('수호자 공격 예고',480,58,ui.DANGER,size='font',center=True)
 
     def result_overlay(self, game):
         cleared = game.state == 'clear'
         accent = ui.FOCUS if cleared else ui.DANGER
-        reason = '중앙 로프에서 탈출했습니다' if cleared else '체력이 0이 됐습니다'
+        reason = '체력이 0이 됐습니다'
         if not cleared and game.banner.startswith(('돌에 깔렸습니다','수호자의 공격으로','칼날에 맞아')):
             reason = game.banner.split(' · R')[0]
         self.rectangle(0,0,LW,LH,(*ui.SURFACE,246))
+        self.image('ui-surface',(0,0,LW,LH),alpha=180)
         self.rectangle(200,136,240,2,accent)
         self.text('탈출 성공' if cleared else '실패',320,184,accent,size='big',center=True)
-        self.text(reason,320,234,ui.TEXT,size='font',center=True)
+        if not cleared:
+            self.text(reason,320,234,ui.TEXT,size='font',center=True)
         self.hud_panel(RESULT_RESTART_RECT,accent)
         x,y,w,h = RESULT_RESTART_RECT
+        self.hud_icon('restart',x+15,y+10,16)
         for edge in ((x+4,y+4,w-8,1),(x+4,y+h-5,w-8,1),
                      (x+4,y+4,1,h-8),(x+w-5,y+4,1,h-8)):
             self.rectangle(*edge,ui.FOCUS)
         self.text('R · 검수 코스 다시 시작' if game.test_course else 'R · 새 회차 시작',320,286,ui.FOCUS,size='hud_font',center=True)
-        self.text('같은 배치의 검수 코스로 돌아갑니다' if game.test_course else '다음 회차의 시간대와 배치로 시작합니다',
-                  320,325,ui.MUTED,center=True)
-        self.text('Enter / 클릭으로도 다시 시작 · Esc 종료',320,350,ui.MUTED,center=True)
+        self.text('Enter / 클릭으로도 다시 시작 · Esc 종료',320,330,ui.MUTED,center=True)
 
     def draw(self, game, fps=0):
         p.canvas_width,p.canvas_height=LW,LH
-        native_trap = game.state == 'trap'
+        self.phase_rect = None
+        self.interaction_prompt = self.interaction_prompt_rect = None
+        self.arrival_notice = None
+        self.arrival_opacity = 1.
+        native_trap = self.native_trap = game.state == 'trap'
         path_active = game.state == 'path_room' and game.world_path.stage == 'active'
         path_entering = game.state == 'path_room' and game.world_path.stage == 'entering'
         if native_trap:
@@ -1264,6 +1396,8 @@ class View:
             self.map_overlay(game)
         if game.state == 'puzzle':
             self.shortcut_overlay(game) if game.puzzle_tab == 'choice' else self.puzzle_overlay(game)
+        if game.state == 'puzzle' or game.map_open:self.hud_phase(game)
+        if game.state == 'path_room' and game.path_intro_open:self.path_intro()
         if game.state in ('clear','failed'):self.result_overlay(game)
         # 탐색↔변형에는 전체 암전을 넣지 않아 벽 연출과 고정 HUD가 보이게 한다.
         display_mode = 'explore' if game.state in ('shifting', 'puzzle') or path_entering else game.state
@@ -1281,12 +1415,22 @@ class View:
         if native_trap:
             p.SDL_SetRenderTarget(p.renderer, self.display)
             p.SDL_RenderCopy(p.renderer, self.logical, None, None)
-        self.display_ready = native_trap
+        # The dial is composited at native output resolution. Match the black
+        # modal/fade cover already applied to the scene, without rescaling UI.
+        self.phase_light = 1-fade*self.mode_fade_strength
+        if game.state == 'path_room' and game.path_intro_open:
+            self.phase_light *= (255-160)/255
+        if game.state in ('clear','failed'):
+            self.phase_rect = None  # Opaque result artwork covers the HUD.
+        self.display_ready = False
         p.SDL_SetRenderTarget(p.renderer, None)
         self.clear((0,0,0,255))
         viewport = fit_viewport(*self.output_size())
         if viewport[2] and viewport[3]:
             p.SDL_RenderCopy(p.renderer,self.display if native_trap else self.logical,None,p.SDL_Rect(*viewport))
+            self.draw_phase(viewport)
+            self.draw_interaction_prompt(viewport)
+            self.draw_arrival_notice(viewport)
 
     @staticmethod
     def output_size():
@@ -1298,7 +1442,11 @@ class View:
         """Select the current frame as a 1280×800 texture for pixel readback."""
         p.SDL_SetRenderTarget(p.renderer, self.display)
         if not self.display_ready:
-            p.SDL_RenderCopy(p.renderer, self.logical, None, None)
+            if not self.native_trap:
+                p.SDL_RenderCopy(p.renderer,self.logical,None,None)
+            self.draw_phase((0,0,LW*SCALE,LH*SCALE))
+            self.draw_interaction_prompt((0,0,LW*SCALE,LH*SCALE))
+            self.draw_arrival_notice((0,0,LW*SCALE,LH*SCALE))
             self.display_ready = True
 
     def capture(self, path):
@@ -1325,6 +1473,6 @@ class View:
         self.images.clear()
         self.effects.clear()
         self.text_cache.clear()
-        self.small=self.font=self.hud_font=self.title=self.big=None
-        for texture in (self.logical,self.display):
+        self.small=self.font=self.hud_font=self.title=self.big=self.interact_font=self.passage_font=None
+        for texture in (self.logical,self.display,self.phase_face):
             p.SDL_DestroyTexture(texture)

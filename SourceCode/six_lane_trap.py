@@ -15,6 +15,7 @@ CYCLE_SECONDS = 2*ROLL_LIMIT/BALL_SPEED
 EXIT_Z = LENGTH = LANE_START+LANE_COUNT*LANE_DEPTH+3.
 MAX_STEP_HEIGHT = .12
 PASSAGE_HALF_WIDTH, BEVEL_DEPTH = 1.3, .85
+ROLL_PHASE_ADJUSTMENTS = (0., 0., .15, 0., .20, 3.0)
 
 
 def lane_at(z):
@@ -114,8 +115,9 @@ class SixLaneTrap:
         self.yaw = self.movement_yaw = 0.
         self.time = self.x = self.z = self.vx = self.vz = self.stride = 0.
         self.state = 'crossing'
-        # 중앙 보행자의 각 줄 도착 시각에 돌은 양쪽 벽 바깥을 지나도록 맞춘다.
-        self.phase_offsets = [-(LANE_START+(lane+.5)*LANE_DEPTH)/WALK_SPEED
+        # First two rolls leave room to read the track. The last roll arrives
+        # sooner, so the final crossing needs a pause rather than one held W.
+        self.phase_offsets = [-(LANE_START+(lane+.5)*LANE_DEPTH)/WALK_SPEED+ROLL_PHASE_ADJUSTMENTS[lane]
                               for lane in range(LANE_COUNT)]
         self.contacts = 0
         self.ball_touching = self.blocked = self.running = False

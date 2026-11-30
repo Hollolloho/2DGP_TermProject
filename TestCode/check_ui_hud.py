@@ -21,6 +21,7 @@ def check_palette():
 def run(app):
     import pico2d.pico2d as p
     from SourceCode.maze_model import Game
+    from SourceCode.game_view import ACTION_HUD_Y, LW
     from .check_boulder_render import labels,picture,pixels,press
     from .check_game_render import regain_focus
     original,original_course=app.game,app.test_course
@@ -47,7 +48,7 @@ def run(app):
             game=fresh();capture('main')
             press(app,p.SDLK_f)
             for _ in range(65):app.update(.05)
-            assert '추천: A 칼날방' in labels(app)
+            assert not any(t.startswith(('추천:','목표:')) for t in labels(app))
             capture('course')
             game.puzzle_reserved_phase=game.next_phase
             game.shortcut_choice.select(0);game.shortcut_choice.confirm(game.next_phase)
@@ -64,7 +65,7 @@ def run(app):
             game.update_visibility();press(app,p.SDLK_f)
             for _ in range(21):app.update(.05)
             text=labels(app)
-            assert '끊긴 길의 방' in text
+            assert '끊긴 길의 방' not in text and '석판을 이어 두 문양을 밝히세요' in text
             assert not any('P 문 개방' in value or '경로 1 ·' in value for value in text)
             capture('slab-title')
             game=fresh();game.player.hp,game.player.stamina=73,42.
@@ -80,7 +81,22 @@ def run(app):
                         assert tuple(frame[offset:offset+3])==expected,('P obscures vitals',px,py)
             assert {'HP','ST',' 73',' 42'} <= set(labels(app))
             capture('puzzle-resource-safe')
-            print(f'PASS: {width}x{height} quiet HUD, one reservation line, room-specific title priority and uncovered P resource pixels; existing game values retained.')
+            for cell_name in ('trap_cell','boulder_entry'):
+                game=fresh();game.player.hp,game.player.stamina=73,42.
+                x,y=getattr(game,cell_name)
+                game.player.x,game.player.y=x+.5,y+.5
+                game.update_visibility();press(app,p.SDLK_f)
+                assert game.state=='trap'
+                game.phase_time=55.1
+                game.phase_warning=True
+                with patch.object(app.view,'hud_panel',wraps=app.view.hud_panel) as panels:
+                    text=labels(app)
+                assert {'HP','ST',' 73',' 42','미로 변형 시 입장 전 위치로 복귀'} <= set(text)
+                for call in panels.call_args_list:
+                    _,y,w,h=call.args[0]
+                    assert w<LW and (y+h<=90 or y>=ACTION_HUD_Y),call
+                capture(f'{cell_name}-warning')
+            print(f'PASS: {width}x{height} quiet HUD, one reservation line, readable resources and phase warning, open first-person sightline.')
     finally:
         p.SDL_SetWindowSize(p.window,1280,800)
         app.test_course=original_course;app.game=original;app.release_input();regain_focus(app);picture(app)

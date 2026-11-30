@@ -33,7 +33,7 @@ def check_math():
 def run(app):
     import pico2d.pico2d as p
     from SourceCode.maze_model import Game
-    from SourceCode.game_view import CHOICE_CARD_RECTS,CHOICE_CONFIRM_RECT,PUZZLE_OFFSET_X
+    from SourceCode.game_view import CHOICE_CARD_RECTS,CHOICE_CONFIRM_RECT,MAP_CONTROL_RECT,PUZZLE_OFFSET_X
     from SourceCode.mouse_maze import START_CELL,cell_center
     from SourceCode.puzzle_layout import room_screen
     from SourceCode.world_path_room import LOOSE_POSITIONS
@@ -85,6 +85,16 @@ def run(app):
             game=fresh();capture('main')
             with patch.object(game,'attack',wraps=game.attack) as attack:
                 click(margin);assert not attack.called
+                mx,my,mw,mh = MAP_CONTROL_RECT
+                map_button = point((mx+mw/2,my+mh/2))
+                raw(p.SDL_MOUSEMOTION,map_button,held=False)
+                assert app.view.map_hover
+                click(map_button)
+                assert game.map_open and not app.held
+                click(map_button)
+                assert not game.map_open and not attack.called
+                raw(p.SDL_MOUSEMOTION,margin,held=False)
+                assert not app.view.map_hover
                 click(point((320,200)));assert attack.call_count==1
             game=fresh();cx,cy=game.choice_start
             game.player.x,game.player.y=cx+.5,cy+.5;game.update_visibility();press(app,p.SDLK_f)
@@ -108,6 +118,7 @@ def run(app):
             game=fresh();cx,cy=game.path_entry
             game.player.x,game.player.y=cx+.5,cy+.5;game.update_visibility();press(app,p.SDLK_f)
             for _ in range(21):app.update(.05)
+            if game.path_intro_open:press(app,p.SDLK_RETURN)
             rotation=game.connection.pieces[0].rotation
             raw(p.SDL_MOUSEBUTTONDOWN,point(room_screen(*LOOSE_POSITIONS[0])))
             assert game.connection.held==0

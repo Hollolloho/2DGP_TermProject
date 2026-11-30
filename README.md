@@ -101,7 +101,7 @@ Esc 중도 취소와 시간대 전환 때만 입장 직전의 정확한 외부 �
 
 - 플레이어는 `sprite/quarter/player_explorer_attack_v2/`의 `explorer.png`와 `explorer.json`을 사용한다. 이동 중 공격은 `moving-attack.png`의 상체와 다리 프레임을 합성한다. 검격 효과는 재생 중인 프레임의 단검 칼끝에 맞춰 그린다.
 - 지형·소품·수호자·함정방 입구는 각 `catalog.json`의 프레임과 지면 기준점을 사용한다. 이번 변경에서 셀·아이콘·캐릭터 에셋을 교체하지 않았다.
-- 마우스 미로 패널은 `sprite/ui/mouse-maze-panel.png`를 사용한다. 통로와 벽은 기존 석재 재질로 그린다.
+- 타이틀의 중앙 로프 배경과 메뉴 버튼, HUD 아이콘, 방문 지도와 퍼즐 패널 이미지는 `sprite/ui/stone_maze/`에 있다. 퍼즐의 통로와 벽은 공용 석재 재질로 그린다.
 - 독립 후방 추격 연습은 `sprite/traps/boulder_room_v2/catalog.json`의 `props`와 `exits`를 읽는다. 본게임은 `six_lane_trap.py`·`six_lane_view.py`의 교차 경사로와 공용 석재·돌 재질을 사용한다.
 - `sprite/traps/boulder_chase_v1/catalog.json`은 **먼지 전용**이다.
 - 1인칭 벽·바닥·천장 원본 재질, 회전 돌 재질, 칼날, 불꽃·검격 효과, 효과음은 재사용한다.

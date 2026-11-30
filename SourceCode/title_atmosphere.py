@@ -8,11 +8,7 @@ import pico2d.pico2d as p
 
 class TitleTorch:
     def __init__(self, ui):
-        self.wall = p.load_image(str(ui / 'title-wood-torch-patch.png'))
-        self.wall_rect = p.SDL_Rect(1170, 238, self.wall.w, self.wall.h)
-        p.SDL_SetTextureBlendMode(self.wall.texture, p.SDL_BLENDMODE_BLEND)
-
-        data = json.loads((ui / 'title-torch-fire-motion.json').read_text(encoding='utf-8'))
+        data = json.loads((ui / 'title-flame.json').read_text(encoding='utf-8'))
         self.flame = p.load_image(str(ui / data['image']))
         p.SDL_SetTextureBlendMode(self.flame.texture, p.SDL_BLENDMODE_BLEND)
         width, height = data['cell']
@@ -21,14 +17,15 @@ class TitleTorch:
                        for index in range(data['frames'])]
         self.fps = data['fps']
         self.light_levels = data['light_levels']
-        # 셀 피벗을 탄 천 머리의 접점 (1203, 334)에 고정한다.
+        # 새 배경의 오른쪽 횃불 접점에 모든 불꽃 포즈를 맞춘다.
         x, y = (world-local for world, local in zip(data['world_pivot'], data['pivot']))
         self.flame_rect = p.SDL_Rect(x, y, width, height)
-        self.glow_rect = p.SDL_Rect(1033, 184, 340, 216)
+        anchor_x,anchor_y = data['world_pivot']
+        self.glow_rect = p.SDL_Rect(anchor_x-112, anchor_y-107, 224, 168)
         self.glow = self.make_glow()
 
     def make_glow(self):
-        # 기존 패치 경계 밖에서도 벽 무늬를 유지하며 빛이 부드럽게 사라진다.
+        # 석재의 결을 살리면서 불빛만 더한다.
         width, height = self.glow_rect.w, self.glow_rect.h
         tint = bytearray(width*height*4)
         for y in range(height):
@@ -51,10 +48,8 @@ class TitleTorch:
 
     def draw(self, seconds):
         index = int(seconds*self.fps+1e-7) % len(self.frames)
-        p.SDL_RenderCopy(p.renderer, self.wall.texture, None, self.wall_rect)
         p.SDL_SetTextureAlphaMod(self.glow.texture, round(255*self.light_levels[index]))
         p.SDL_RenderCopy(p.renderer, self.glow.texture, None, self.glow_rect)
-        # 24fps 고유 프레임을 한 장씩 그려 불길의 이중 윤곽을 피한다.
         p.SDL_RenderCopy(p.renderer, self.flame.texture, self.frames[index], self.flame_rect)
 
 
@@ -78,11 +73,11 @@ def draw_dust(seconds):
         near = 1.0 - depth
         perspective = .25 + .75*near
         spread = lane*perspective
-        # 기둥 앞의 바닥에서 출발해 아치 안쪽으로 휘는 이차 베지어 곡선.
+        # 탈출구 아래에서 천장 틈의 빛을 따라 흩어지는 먼지.
         middle = 2*near*depth
-        x = 1141*near**2 + 956*middle + 859*depth**2 + spread
+        x = 836*near**2 + 824*middle + 908*depth**2 + spread
         drift = math.sin(math.tau*(1.5*age + offset))*5*perspective
-        y = 679*near**2 + 642*middle + 441*depth**2 - .48*spread + drift
+        y = 611*near**2 + 384*middle + 129*depth**2 - .48*spread + drift
 
         fade = min(1.0, age/.13, (1.0-age)/.27)
         light = min(1.0, .58 + 1.65*depth)*(1.0 - .68*depth)
@@ -94,5 +89,5 @@ def draw_dust(seconds):
                 coverage = min(1.0, radius - math.hypot(px-x, py-y))
                 shaded = round(alpha*coverage)
                 if shaded > 0:
-                    p.SDL_SetRenderDrawColor(p.renderer, 225, 169, 104, shaded)
+                    p.SDL_SetRenderDrawColor(p.renderer, 221, 205, 174, shaded)
                     p.SDL_RenderDrawPoint(p.renderer, px, py)

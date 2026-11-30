@@ -24,6 +24,8 @@ def opened(game=None):
     for _ in range(21):game.update(.05)
     assert game.world_path.stage == 'active' and game.player.gait_distance > before
     assert game.can_stand(game.player.x,game.player.y)
+    if game.path_intro_open:assert game.confirm_path_intro()
+    else:assert game.path_intro_seen
     return game,saved
 
 

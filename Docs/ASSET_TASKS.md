@@ -13,9 +13,10 @@
 | 쿼터뷰 숏컷 | `sprite/quarter/shortcuts_v1/shortcuts.png`, `catalog.json` | 퍼즐의 닫힌/열린 문과 함정방 입출구 프레임 재사용. 정상 완주 A→B/C→D 연결 출구 이동, 취소·전환만 입구 복귀 |
 | 수호자 | `sprite/quarter/guardian_v1/guardian.png`, `catalog.json` | 추적과 공격 중에도 이동·공격 방향에 맞는 대기 자세 사용. 머리 위에 공격 예고와 HP 표시 |
 | 플레이어 | `sprite/quarter/player_explorer_attack_v2/explorer.png`, `explorer.json`, `moving-attack.png` | 8방향 대기·걷기·단검 2연타, 대각선 4방향 달리기, 이동 공격의 상·하체 합성 |
-| 마우스 미로 | `sprite/ui/mouse-maze-panel.png`, 공용 벽·바닥 재질 | 13×9 미로·경유지 1→2→3, 금빛 경로와 국소 문 미리보기. 완료 후 다음 시간대 예약 개방 |
+| 타이틀·HUD·방문 지도 | `sprite/ui/stone_maze/`의 배경·버튼·횃불·아이콘·지도 틀·석재 표면 | 중앙 탈출 로프, 게임 메뉴, 자원·시간·상호작용, 현재 시간대의 방문 기록 |
+| 마우스 미로 | `sprite/ui/stone_maze/puzzle-frame.png`, 공용 벽·바닥 재질 | 13×9 미로·경유지 1→2→3, 금빛 경로와 국소 문 미리보기. 완료 후 다음 시간대 예약 개방 |
 | 두 문양 석판 방 | 공용 석재·기존 문/바닥 프레임, 화면 코드 | 4×4 바닥·직선 3개/모퉁이 6개·두 문양. 드래그/R 회전 후 직접 걸어 반대편 통과하며 시간대 예약 없음 |
-| 경로 선택 | 기존 화면 그리기·공용 지형 재질 | `1번 통로`·`2번 통로` 카드에 실제 거리·기준 노출 수 표시. 다음 시간대 선택 문만 개방하며 조건에 맞는 후보가 없으면 생략 |
+| 경로 선택 | `sprite/ui/stone_maze/puzzle-frame.png`, 공용 석재 표면 | `1번 통로`·`2번 통로` 카드에 실제 거리·기준 노출 수 표시. 다음 시간대 선택 문만 개방하며 조건에 맞는 후보가 없으면 생략 |
 | 본게임 교차 돌방 | `SourceCode/six_lane_trap.py`, `SourceCode/six_lane_view.py`, 공용 석재·돌 재질 | 여섯 경사로·홀수 좌→우/짝수 우→좌 돌 굴림·중앙 횡단·정면 출구. 별도 후방 추격 모델과 구분. 모델·SDL 연결 검사 통과 보고 |
 | 독립 후방 추격 연습 | `sprite/traps/boulder_room_v2/obstacles.png`, `exits.png`, `catalog.json` | 별도 무적 연습의 쓰러진 기둥·돌무더기, 좁은/넓은 측면 출구. 본게임 여섯 줄 구조와 구분 |
 
