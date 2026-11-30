@@ -1,0 +1,509 @@
+{
+  "image": "entrances.png",
+  "frames": {
+    "blade_open_south": {
+      "rect": [
+        4,
+        4,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "blade_open_east": {
+      "rect": [
+        136,
+        4,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "blade_open_north": {
+      "rect": [
+        268,
+        4,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "blade_open_west": {
+      "rect": [
+        400,
+        4,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "boulder_open_south": {
+      "rect": [
+        4,
+        136,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "boulder_open_east": {
+      "rect": [
+        136,
+        136,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "boulder_open_north": {
+      "rect": [
+        268,
+        136,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "boulder_open_west": {
+      "rect": [
+        400,
+        136,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "slab_closed_south": {
+      "rect": [
+        4,
+        268,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "slab_closed_east": {
+      "rect": [
+        136,
+        268,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "slab_closed_north": {
+      "rect": [
+        268,
+        268,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "slab_closed_west": {
+      "rect": [
+        400,
+        268,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "slab_open_south": {
+      "rect": [
+        4,
+        400,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "slab_open_east": {
+      "rect": [
+        136,
+        400,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "slab_open_north": {
+      "rect": [
+        268,
+        400,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "slab_open_west": {
+      "rect": [
+        400,
+        400,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "maze_closed_south": {
+      "rect": [
+        4,
+        532,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "maze_closed_east": {
+      "rect": [
+        136,
+        532,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "maze_closed_north": {
+      "rect": [
+        268,
+        532,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "maze_closed_west": {
+      "rect": [
+        400,
+        532,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "maze_open_south": {
+      "rect": [
+        4,
+        664,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "maze_open_east": {
+      "rect": [
+        136,
+        664,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "maze_open_north": {
+      "rect": [
+        268,
+        664,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "maze_open_west": {
+      "rect": [
+        400,
+        664,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "route1_closed_south": {
+      "rect": [
+        4,
+        796,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "route1_closed_east": {
+      "rect": [
+        136,
+        796,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "route1_closed_north": {
+      "rect": [
+        268,
+        796,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "route1_closed_west": {
+      "rect": [
+        400,
+        796,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "route1_open_south": {
+      "rect": [
+        4,
+        928,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "route1_open_east": {
+      "rect": [
+        136,
+        928,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "route1_open_north": {
+      "rect": [
+        268,
+        928,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "route1_open_west": {
+      "rect": [
+        400,
+        928,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "route2_closed_south": {
+      "rect": [
+        4,
+        1060,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "route2_closed_east": {
+      "rect": [
+        136,
+        1060,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "route2_closed_north": {
+      "rect": [
+        268,
+        1060,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "route2_closed_west": {
+      "rect": [
+        400,
+        1060,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "route2_open_south": {
+      "rect": [
+        4,
+        1192,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "route2_open_east": {
+      "rect": [
+        136,
+        1192,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "route2_open_north": {
+      "rect": [
+        268,
+        1192,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "route2_open_west": {
+      "rect": [
+        400,
+        1192,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        96
+      ]
+    },
+    "blade_front_open": {
+      "rect": [
+        4,
+        1324,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        128
+      ]
+    },
+    "boulder_front_open": {
+      "rect": [
+        136,
+        1324,
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        128
+      ]
+    }
+  }
+}

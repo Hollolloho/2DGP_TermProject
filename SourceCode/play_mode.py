@@ -19,7 +19,7 @@ class PlayMode:
         self.test_course = getattr(args, 'test_course', False)
         self.output = project / "output/topdown" if output is None else output
         self.output.mkdir(parents=True, exist_ok=True)
-        self.view = View(project)
+        self.view = View(project, course_entrances=self.test_course)
         self.game = self.new_game()
         self.game.reveal_all = args.overview
         if args.trap_preview:

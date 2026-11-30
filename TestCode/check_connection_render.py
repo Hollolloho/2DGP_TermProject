@@ -62,11 +62,11 @@ def run(app):
         x,y,facing = app.view.shortcut_mount(game,cell)
         sx,sy = app.view.world(x,y)
         assert any(call.args[:3] == (sx,sy,facing) and call.args[3] for call in doors.call_args_list), 'entering doorway stayed closed'
-        assert any(call.args[:4] == (sx,sy,'shortcuts',f'puzzle_open_{facing}') for call in atlas.call_args_list)
+        assert any(call.args[:4] == (sx,sy,*app.view.entrance_frame('slab',True,facing)) for call in atlas.call_args_list)
         if not game.path_completed:
             x,y,other_facing = app.view.shortcut_mount(game,game.path_exit)
             ox,oy = app.view.world(x,y)
-            assert any(call.args[:4] == (ox,oy,'shortcuts',f'puzzle_closed_{other_facing}') for call in atlas.call_args_list)
+            assert any(call.args[:4] == (ox,oy,*app.view.entrance_frame('slab',False,other_facing)) for call in atlas.call_args_list)
         press(app,p.SDLK_r)
         press(app,p.SDLK_s)
         assert app.game is game and not app.held
@@ -254,8 +254,10 @@ def run(app):
                 picture(app)
             from SourceCode.world_path_room import ENTRY_PLANE,EXIT_PLANE
             ex,ey=app.view.world(ENTRY_PLANE,1.5);ox,oy=app.view.world(EXIT_PLANE,2.5)
-            entry_art = ('shortcuts','trap_entry_east')
-            exit_art = ('shortcuts','trap_arrival_west')
+            entry_art = (app.view.entrance_frame('slab',True,'east') if app.view.course_entrances
+                         else ('shortcuts','trap_entry_east'))
+            exit_art = (app.view.entrance_frame('slab',True,'west') if app.view.course_entrances
+                        else ('shortcuts','trap_arrival_west'))
             assert any(c.args[:4]==(ex,ey,*entry_art) for c in atlas.call_args_list)
             assert any(c.args[:4]==(ox,oy,*exit_art) for c in atlas.call_args_list)
             assert any('맞은편 문까지' in t for t in labels(app))

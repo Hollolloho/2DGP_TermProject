@@ -78,12 +78,12 @@ def check_arch(app, p, torch):
 
         for tone in (0, 255):
             drawn = []
-            def door(x, y, facing, arrival, tint):
+            def door(x, y, facing, arrival, tint, kind='blade'):
                 if (x, y, facing) == (sx, sy, mount[2]):
-                    original_door(x, y, facing, arrival, (tone,)*3)
+                    original_door(x, y, facing, arrival, (tone,)*3, kind)
                     drawn.append(pixels())
                 else:
-                    original_door(x, y, facing, arrival, tint)
+                    original_door(x, y, facing, arrival, tint, kind)
 
             def wall(x, y, frame, tint, brightness, cell, game):
                 if not skip_foreground or sum(cell) <= sum(g.trap_cell):

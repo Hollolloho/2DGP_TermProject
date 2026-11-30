@@ -191,6 +191,19 @@ class Corridor(CorridorPlanes):
     def draw_exit(self, game):
         """A recessed stone opening, built at the existing exit plane."""
         end = self.length-.025
+        if art := self.view.course_exit_art('blade'):
+            image, frame = art
+            rx,ry,rw,rh = frame['rect']
+            px,py = frame['pivot']
+            width,height = 1.72,2.50
+            left,bottom = -width*px/rw,-height*(rh-py)/rh
+            shade = round(255*math.exp(-.065*abs(end-game.trap_progress*TRAP_LENGTH)))
+            self.quad(game,'course-entrances',
+                      [(left,bottom+height,end), (left+width,bottom+height,end),
+                       (left+width,bottom,end), (left,bottom,end)],(shade,)*3,
+                      ((rx/image.w,ry/image.h),((rx+rw)/image.w,ry/image.h),
+                       ((rx+rw)/image.w,(ry+rh)/image.h),(rx/image.w,(ry+rh)/image.h)))
+            return
         front, back = end-.035, end+.18
         shade = math.exp(-.065*abs(end-game.trap_progress*TRAP_LENGTH))
         def color(rgb):

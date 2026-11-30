@@ -46,8 +46,9 @@ PLAYER_ATLAS_DIR = Path('sprite/quarter/player_explorer_attack_v2')
 
 
 class View:
-    def __init__(self, root, *, approved_locomotion=True):
+    def __init__(self, root, *, approved_locomotion=True, course_entrances=False):
         self.root = Path(root)
+        self.course_entrances = course_entrances
         self.images, self.effects = {}, {}
         self.text_cache={}
         self.atlases = {}
@@ -76,6 +77,11 @@ class View:
             self.atlases[name] = data['frames']
             if name == 'guardian':
                 self.guardian_clips = data['clips']
+        if course_entrances:
+            directory = Path('sprite/quarter/course_entrances_v1')
+            data = json.loads((self.root/directory/'catalog.json').read_text(encoding='utf-8'))
+            self.images['course-entrances'] = self.load(directory/data['image'], pixel=True)
+            self.atlases['course-entrances'] = data['frames']
         torch = Path('sprite/topdown/effects/torch')
         self.effects['torch'] = json.loads((self.root/torch.with_suffix('.json')).read_text())
         self.images['torch'] = self.load(torch.with_suffix('.png'), pixel=True)
@@ -108,7 +114,8 @@ class View:
         # Entering C no longer decodes six large PNGs in a visible frame.
         from .six_lane_view import SixLaneView
         self.boulder_scene = SixLaneView(p, LW*SCALE, LH*SCALE, top=30*SCALE,
-            images={name:self.images['raw_'+name] for name in ('wall','floor','ceiling')})
+            images={name:self.images['raw_'+name] for name in ('wall','floor','ceiling')},
+            exit_art=self.course_exit_art('boulder'))
         self.connection_pointer = None
         self.choice_focus, self.choice_hover = 0, None
         self.map_hover = False
@@ -432,12 +439,26 @@ class View:
                 return cell[0]+.5,cell[1]+.5,facing
         return cell[0]+.5,cell[1]+.5,'south'
 
-    def shortcut(self, x, y, facing, arrival, tint):
-        frame = ('trap_arrival_' if arrival else 'trap_entry_')+facing
-        self.atlas(x, y, 'shortcuts', frame, tint)
+    def course_exit_art(self, kind):
+        if self.course_entrances:
+            return (self.images['course-entrances'],
+                    self.atlases['course-entrances'][kind+'_front_open'])
+
+    def entrance_frame(self, kind, opened, facing):
+        state = 'open' if opened else 'closed'
+        if self.course_entrances:
+            return 'course-entrances', f'{kind}_{state}_{facing}'
+        return 'shortcuts', f'puzzle_{state}_{facing}'
+
+    def shortcut(self, x, y, facing, arrival, tint, kind='blade'):
+        if self.course_entrances:
+            atlas, frame = self.entrance_frame(kind, True, facing)
+        else:
+            atlas, frame = 'shortcuts', ('trap_arrival_' if arrival else 'trap_entry_')+facing
+        self.atlas(x, y, atlas, frame, tint)
 
     def path_door(self, x, y, facing, opened, tint):
-        self.atlas(x,y,'shortcuts',f'puzzle_{"open" if opened else "closed"}_{facing}',tint)
+        self.atlas(x,y,*self.entrance_frame('slab',opened,facing),tint)
 
     @staticmethod
     def boulder_sign_mount(game):
@@ -551,7 +572,7 @@ class View:
         in_exploration_view = game.state == 'explore' and not game.reveal_all
         drawn_cells = {(x, y) for y in range(ROWS) for x in range(COLS)} if game.reveal_all else game.observed
         sign_mount = self.boulder_sign_mount(game)
-        sign_visible = (sign_mount is not None and (game.boulder_entry in game.visible or game.reveal_all)
+        sign_visible = (not self.course_entrances and sign_mount is not None and (game.boulder_entry in game.visible or game.reveal_all)
                         and (game.reveal_all or game.clear_line_to(*sign_mount[:2])))
         if sign_visible:
             # 타일 중심이 가려져도 통로 쪽 동향 면은 보인다. 표지가 공중에 뜨지 않게 벽도 그린다.
@@ -586,15 +607,14 @@ class View:
                 _, near, _ = gate
                 facing = {(0, 1): 'south', (1, 0): 'east', (0, -1): 'north', (-1, 0): 'west'}
                 direction = facing[near[0]-x, near[1]-y]
-                state = 'open' if game.puzzle_open else 'closed'
-                place(self.atlas, x+.5, y+.5, 'shortcuts', f'puzzle_{state}_{direction}',
+                place(self.atlas, x+.5, y+.5, *self.entrance_frame('maze',game.puzzle_open,direction),
                       self.tile_tint(game, x, y))
                 continue
             if (x,y) in choice_gates:
                 index,before = choice_gates[x,y]
                 facing = {(0,1):'south',(1,0):'east',(0,-1):'north',(-1,0):'west'}[before[0]-x,before[1]-y]
-                state = 'open' if game.shortcut_choice.opened and game.shortcut_choice.selected == index else 'closed'
-                place(self.atlas,x+.5,y+.5,'shortcuts',f'puzzle_{state}_{facing}',self.tile_tint(game,x,y))
+                opened = game.shortcut_choice.opened and game.shortcut_choice.selected == index
+                place(self.atlas,x+.5,y+.5,*self.entrance_frame(f'route{index+1}',opened,facing),self.tile_tint(game,x,y))
                 continue
             if game.grid[y][x]:
                 mask = self.wall_mask(game, x, y)
@@ -645,7 +665,8 @@ class View:
             if cell is None or (cell not in game.visible and not game.reveal_all):
                 continue
             x, y, facing = self.shortcut_mount(game, cell)
-            place(self.shortcut, x, y, facing, arrival, self.tile_tint(game, *cell), depth=sum(cell)+1)
+            place(self.shortcut, x, y, facing, arrival, self.tile_tint(game, *cell),
+                  'blade' if label in ('A','B') else 'boulder', depth=sum(cell)+1)
             if arrival and in_exploration_view:
                 arch_x, arch_y = self.world(x, y)
                 if abs(arch_x-player_x) < 40 and 0 < arch_y-player_y <= 48:
@@ -691,7 +712,8 @@ class View:
         if game.trap_kind == 'boulder':
             if self.boulder_scene is None:
                 from .six_lane_view import SixLaneView
-                self.boulder_scene = SixLaneView(p, LW*SCALE, LH*SCALE, top=30*SCALE)
+                self.boulder_scene = SixLaneView(p, LW*SCALE, LH*SCALE, top=30*SCALE,
+                                                  exit_art=self.course_exit_art('boulder'))
             self.boulder_scene.draw_scene(game.boulder_room)
         else:
             self.corridor.draw(game)
@@ -1220,8 +1242,12 @@ class View:
         for index,cell in enumerate(RUNES):
             self.room_rune(index,cell,cell in puzzle.reached_runes)
         from .world_path_room import ENTRY_PLANE, EXIT_PLANE
-        scene = [(ENTRY_PLANE+1.5,self.atlas,(*self.world(ENTRY_PLANE,1.5),'shortcuts','trap_entry_east',(172,180,151))),
-                 (EXIT_PLANE+2.5,self.atlas,(*self.world(EXIT_PLANE,2.5),'shortcuts','trap_arrival_west',(160,197,166))),
+        entry_art = (self.entrance_frame('slab',not reverse or puzzle.completed,'east')
+                     if self.course_entrances else ('shortcuts','trap_entry_east'))
+        exit_art = (self.entrance_frame('slab',reverse or puzzle.completed,'west')
+                    if self.course_entrances else ('shortcuts','trap_arrival_west'))
+        scene = [(ENTRY_PLANE+1.5,self.atlas,(*self.world(ENTRY_PLANE,1.5),*entry_art,(172,180,151))),
+                 (EXIT_PLANE+2.5,self.atlas,(*self.world(EXIT_PLANE,2.5),*exit_art,(160,197,166))),
                  (game.player.x+game.player.y,self.player,(*self.world(game.player.x,game.player.y),game))]
         for _,draw,args in sorted(scene,key=lambda item:item[0]):draw(*args)
         if game.path_intro_open:return

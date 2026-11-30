@@ -17,7 +17,7 @@ from .six_lane_trap import (
 class SixLaneView:
     clip_to_view = True
 
-    def __init__(self, p, w, h, *, top=60, render_scale=None, images=None):
+    def __init__(self, p, w, h, *, top=60, render_scale=None, images=None, exit_art=None):
         self.p = p
         info = p.SDL_RendererInfo()
         assert p.SDL_GetRendererInfo(p.renderer, ctypes.byref(info)) == 0
@@ -49,12 +49,17 @@ class SixLaneView:
             p.SDL_SetTextureScaleMode(image.texture, p.SDL_ScaleModeLinear)
             p.SDL_SetTextureBlendMode(image.texture, p.SDL_BLENDMODE_BLEND if name == 'dust' else p.SDL_BLENDMODE_NONE)
             self.images[name] = image
-        directory = root/'sprite/traps/boulder_room_v2'
-        catalog = json.loads((directory/'catalog.json').read_text(encoding='utf-8'))
-        self.exit_frame = catalog['exits']['wide']
-        image = p.load_image(str(directory/self.exit_frame['image']))
-        p.SDL_SetTextureBlendMode(image.texture, p.SDL_BLENDMODE_BLEND)
-        p.SDL_SetTextureScaleMode(image.texture, p.SDL_ScaleModeLinear)
+        if exit_art is None:
+            directory = root/'sprite/traps/boulder_room_v2'
+            catalog = json.loads((directory/'catalog.json').read_text(encoding='utf-8'))
+            self.exit_frame = catalog['exits']['wide']
+            image = p.load_image(str(directory/self.exit_frame['image']))
+            p.SDL_SetTextureBlendMode(image.texture, p.SDL_BLENDMODE_BLEND)
+            p.SDL_SetTextureScaleMode(image.texture, p.SDL_ScaleModeLinear)
+        else:
+            image, frame = exit_art
+            self.exit_frame = {'rect_top_left':frame['rect'], 'pivot':frame['pivot']}
+        self.exit_tint = (255,255,255) if exit_art else (221,204,163)
         self.images['exit'] = image
         dust_catalog = root/'sprite/traps/boulder_chase_v1/catalog.json'
         self.dust = json.loads(dust_catalog.read_text(encoding='utf-8'))['dust']
@@ -356,9 +361,10 @@ class SixLaneView:
         rx, ry, rw, rh = self.exit_frame['rect_top_left']
         width, height = 3.95, 3.3
         bottom = -height*(rh-self.exit_frame['pivot'][1])/rh
-        points = [(-width/2,bottom+height,LENGTH-.01), (width/2,bottom+height,LENGTH-.01),
-                  (width/2,bottom,LENGTH-.01), (-width/2,bottom,LENGTH-.01)]
-        vertices = [(x,y,z,u,v,221,204,163,255) for (x,y,z),(u,v) in zip(points, (
+        left = -width*self.exit_frame['pivot'][0]/rw
+        points = [(left,bottom+height,LENGTH-.01), (left+width,bottom+height,LENGTH-.01),
+                  (left+width,bottom,LENGTH-.01), (left,bottom,LENGTH-.01)]
+        vertices = [(x,y,z,u,v,*self.exit_tint,255) for (x,y,z),(u,v) in zip(points, (
             (rx/image.w,ry/image.h), ((rx+rw)/image.w,ry/image.h),
             ((rx+rw)/image.w,(ry+rh)/image.h), (rx/image.w,(ry+rh)/image.h)))]
         self.last_triangles += self.rock.submit(room, image.texture, vertices, ((0,1,2), (0,2,3)))
