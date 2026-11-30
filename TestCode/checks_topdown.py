@@ -7,7 +7,7 @@ from .checks_gait import SCHEDULES, check_gait
 from SourceCode.maze_model import WALK_SPEED, WALK_TILES_PER_SECOND, project as project_ground
 from SourceCode.maze_model import (Game, COLS, ROWS, DIRECTIONS, distances,
                                    TRAP_LENGTH, TRAP_PLANES, TRAP_LATERAL, BLADE_RADIUS,
-                                   PLAYER_RADIUS, blade_position)
+                                   PLAYER_HALF_SIZE, PLAYER_RADIUS, blade_position)
 
 
 def check_visibility():
@@ -155,11 +155,15 @@ def check_dagger():
 def check_sprint_stamina():
     game = Game(117)
     player = game.player
-    game.update(.05, dy=-1, sprint=True)
+    dt = .05
+    step = dt*game.run_speed/math.hypot(*project_ground(0, -1))
+    # Start one and a half sprint steps south of the northern wall.
+    player.y = 1 + PLAYER_HALF_SIZE + 1.5*step
+    game.update(dt, dy=-1, sprint=True)
     start_y = player.y
     # A sprint tick can move partway before hitting the north boundary.
-    game.update(.05, dy=-1, sprint=True)
-    assert 0 < start_y-player.y < .05*4.1 and player.state == 'sprint'
+    game.update(dt, dy=-1, sprint=True)
+    assert 0 < start_y-player.y < step and player.state == 'sprint'
     assert math.isclose(player.stamina, 98.2)
     stopped = player.x, player.y, player.stamina
     for _ in range(48):
