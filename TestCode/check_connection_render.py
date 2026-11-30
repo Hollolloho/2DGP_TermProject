@@ -77,6 +77,7 @@ def run(app):
                 pixels(app)
                 app.view.capture(app.output/f'entry-open-{index+1:02}.png')
         assert game.world_path.stage == 'active' and game.can_stand(game.player.x,game.player.y)
+        if game.path_intro_open:press(app,p.SDLK_RETURN)
         assert game.path_return == saved
     def walk_to(target,capture=None):
         game = app.game
@@ -105,19 +106,19 @@ def run(app):
         assert game.player.torch and game.state == 'explore'
         keys(app,(p.SDLK_w,));tick(20);keys(app)
         assert abs(game.player.x-9.5) < 1e-6 and abs(game.player.y-1.5) < 1e-6
-        assert 'F 길의 방' in labels(app)
+        assert '입장' in labels(app)
         return game
     def rune_pixels():
         picture(app)
         frame = pixels(app)
+        with patch.object(app.view,'room_rune'):
+            picture(app);without=pixels(app)
         for index,cell in enumerate(RUNES):
-            reached = cell in app.game.connection.reached_runes
-            color = ((250,209,116),(144,218,240))[index] if reached else ((197,155,89),(110,165,190))[index]
-            sx,sy = app.view.world(cell[0]+.5,cell[1]+.5)
-            count = sum(tuple(frame[(y*1280+x)*4:(y*1280+x)*4+3]) == color
-                        for y in range(round((sy-18)*2),round((sy-4)*2))
-                        for x in range(round((sx-8)*2),round((sx+8)*2)))
-            assert count > 15,(index,reached,'rune hidden by slab art')
+            sx,sy=app.view.world(cell[0]+.5,cell[1]+.5)
+            count=sum(frame[(y*1280+x)*4:(y*1280+x)*4+3] != without[(y*1280+x)*4:(y*1280+x)*4+3]
+                      for y in range(round((sy-13)*2),round((sy+13)*2))
+                      for x in range(round((sx-24)*2),round((sx+24)*2)))
+            assert count>15,(index,'projected inlay missing')
     def capture_window(width,height,name):
         picture(app)
         data = (ctypes.c_ubyte*(width*height*4))()
@@ -211,12 +212,12 @@ def run(app):
                     first = items[0]
                     mouse(p.SDL_MOUSEBUTTONDOWN,connection_center(first[1]))
                     assert not game.connection.reached_runes
-                    assert '태양 · 미연결' in labels(app) and '초승달 · 미연결' in labels(app)
+                    assert not any('· 미연결' in t for t in labels(app))
                     mouse(p.SDL_MOUSEBUTTONUP,connection_center(items[1][1]))
                     assert game.connection.reached_runes == frozenset(RUNES).intersection(route[:offset+1])
             assert game.connection.completed and game.state == 'path_room' and not game.path_completed
             assert game.puzzle_reserved_phase is None and not game.puzzle_open
-            assert '태양 · 연결됨' in labels(app) and '초승달 · 연결됨' in labels(app)
+            assert not any('· 연결됨' in t for t in labels(app))
             rune_pixels()
             with patch.object(app.view,'line',wraps=app.view.line) as lines:
                 picture(app)
@@ -249,12 +250,15 @@ def run(app):
             forward_time = game.phase_time
             enter()
             assert game.world_path.reverse
-            with patch.object(app.view,'text',wraps=app.view.text) as text:
+            with patch.object(app.view,'atlas',wraps=app.view.atlas) as atlas:
                 picture(app)
-            ex,ey = app.view.world(-3,1.5);ox,oy = app.view.world(5.7,2.5)
-            assert any(call.args[:3] == ('출구',ex,ey-84) for call in text.call_args_list)
-            assert any(call.args[:3] == ('입구 · 후퇴',ox+30,oy+18) for call in text.call_args_list)
-            assert any('맞은편 문까지' in call.args[0] for call in text.call_args_list)
+            from SourceCode.world_path_room import ENTRY_PLANE,EXIT_PLANE
+            ex,ey=app.view.world(ENTRY_PLANE,1.5);ox,oy=app.view.world(EXIT_PLANE,2.5)
+            entry_art = ('shortcuts','trap_entry_east')
+            exit_art = ('shortcuts','trap_arrival_west')
+            assert any(c.args[:4]==(ex,ey,*entry_art) for c in atlas.call_args_list)
+            assert any(c.args[:4]==(ox,oy,*exit_art) for c in atlas.call_args_list)
+            assert any('맞은편 문까지' in t for t in labels(app))
             capture_window(width,height,f'runed-room-reverse-{width}.png')
             for point in ((4.5,2.5),*((x+.5,y+.5) for x,y in reversed(route)),(-.5,1.5),(-1.5,1.5),(-2.8,1.5)):
                 walk_to(point)

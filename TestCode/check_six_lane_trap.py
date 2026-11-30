@@ -18,7 +18,8 @@ def check_geometry_and_rolling():
         expected = -SLOPE if lane%2 == 0 else SLOPE
         assert isclose(floor_height(1.,center),expected)
         assert isclose(floor_height(-1.,center),-expected)
-        assert isclose(room.phase_offsets[lane],-center/WALK_SPEED)
+        from SourceCode.six_lane_trap import ROLL_PHASE_ADJUSTMENTS
+        assert isclose(room.phase_offsets[lane],-center/WALK_SPEED+ROLL_PHASE_ADJUSTMENTS[lane])
         for time in (0.,.25,1.,4.67,12.):
             stone = room.stone_at(lane,time)
             repeat = room.stone_at(lane,time+CYCLE_SECONDS)
@@ -38,6 +39,11 @@ def check_geometry_and_rolling():
         for x in (-1.3,-1.,0.,1.,1.3):
             assert abs(floor_height(x,z-1e-6)-floor_height(x,z+1e-6)) < .00001
     for hz in (30,60,120,144):
+        for lane in range(LANE_COUNT):
+            original=SixLaneTrap()
+            z=LANE_START+(lane+.5)*LANE_DEPTH
+            wrap=CYCLE_SECONDS-original.phase_offsets[lane]-.5/hz
+            assert not original._swept_contact((0.,z),(0.,z),wrap,1/hz)
         room = SixLaneTrap()
         room.x,room.z,room.vz = 2.,6.-.01,WALK_SPEED
         room.advance(1/hz,forward=1)
@@ -107,25 +113,26 @@ def walk_after_wait(hz, wait, x=0.):
 
 
 def check_walking_windows():
-    ticks = range(ceil(10*CYCLE_SECONDS))
-    common = set(ticks)
+    from .trap_routes import boulder_forward
     for hz in (30,60,120,144):
-        safe = {tick for tick in ticks if walk_after_wait(hz,tick/10)[0]}
-        common &= safe
-        ok,room = walk_after_wait(hz,.5)
-        assert ok and room.state == 'clear' and room.z == EXIT_Z and room.time < 11.
-        assert not walk_after_wait(hz,3.)[0], 'mistimed walking must still meet a rock'
-        for x in (-PASSAGE_HALF_WIDTH,-1.,1.,PASSAGE_HALF_WIDTH):
-            assert walk_after_wait(hz,.5,x)[0], (hz,x)
-        # See the first rock pass the center, then follow on foot to the exit.
-        assert all(walk_after_wait(hz,t)[0] for t in (5.2,5.8,6.4))
-        print(f'PASS: {hz} Hz .5s initial wait then uninterrupted W clears front in {room.time:.3f}s at 0 ST.')
-    longest = current = 0
-    for tick in ticks:
-        current = current+1 if tick in common else 0
-        longest = max(longest,current)
-    assert set(range(21)) <= common and (longest-1)*.1 >= 2., sorted(common)
-    print(f'PASS: whole-period .1s wait scan has a common {(longest-1)*.1:.1f}s continuous walking window across all four rates.')
+        for delay in (0.,.5):
+            ok,bad=walk_after_wait(hz,delay)
+            assert not ok and bad.contacts==1, 'the final roll should require a new decision'
+        signatures=[]
+        for _ in range(2):
+            room=SixLaneTrap();room.stamina=0.
+            stopped=False
+            for tick in range(16*hz):
+                forward=boulder_forward(room)
+                stopped |= not forward and room.z>16.
+                room.advance(1/hz,forward=int(forward))
+                assert not room.contacts,(hz,room.time,room.z)
+                if room.automatic_exit():break
+            assert room.state=='clear' and room.z==EXIT_Z and stopped
+            assert room.stamina==0. and not room.blocked
+            signatures.append((room.time,room.z,room.contacts,room.exit_used))
+        assert signatures[0]==signatures[1]
+        print(f'PASS: {hz} Hz default W meets the final roll; .5s entry wait, stop at the worn notches, resume at 8.75s clears without contact in {room.time:.3f}s; exact repeat.')
 
 
 def run():

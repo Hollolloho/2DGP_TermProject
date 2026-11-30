@@ -124,7 +124,7 @@ def check_arch(app, p, torch):
     print(f'arch pixels (torch {torch}): approach {edge}, remembered {remembered}, backing {rear}, foreground {foreground}')
     press(app, p.SDLK_r)
 
-def play(app, p, fps, option):
+def play(app, p, fps, option, combat=False):
     from SourceCode.game_view import PUZZLE_OFFSET_X, CHOICE_CARD_RECTS, CHOICE_CONFIRM_RECT
     from .check_game_render import inject_mouse
     from .check_boulder_render import keys, press
@@ -178,13 +178,18 @@ def play(app, p, fps, option):
             raise AssertionError(('blocked', (x,y), cell(), g.banner))
         keys(app)
 
-    def walk(target):
+    def walk(target,engage=False):
         assert g.state == 'explore'
         path = shortest_path(g.grid, cell(), target)
         if target != g.exit:
             assert g.exit not in path
         for x,y in path[1:]:
             walk_point(x+.5, y+.5)
+            if engage and (x,y)==(24,11):
+                for _ in range(8):
+                    if not g.guard_hp:break
+                    click((450,200,2,2));advance(.76)
+                assert not g.guard_hp and g.state=='explore'
         assert cell() == target
         return len(path)-1
 
@@ -214,15 +219,13 @@ def play(app, p, fps, option):
     assert g.player.torch
     segments = [walk(g.trap_cell)]
     interact('trap')
-    keys(app, (p.SDLK_w,))
-    until(lambda: g.state == 'explore', 10)
+    from .trap_routes import walk_blade, walk_boulder
+    walk_blade(app,p,fps)
     assert g.trap_completed and cell() == g.trap_exit
     blade_hp = g.player.hp
     segments.append(walk(g.boulder_entry))
     interact('trap')
-    advance(.5)
-    keys(app, (p.SDLK_w,))
-    until(lambda: g.state == 'explore', 12)
+    walk_boulder(app,p,fps)
     assert g.boulder_completed and cell() == g.boulder_exit
 
     wall, near, far = g.puzzle_gate
@@ -241,6 +244,9 @@ def play(app, p, fps, option):
     segments.append(walk(g.path_entry))
     interact('path_room')
     until(lambda: g.world_path.stage == 'active', 2)
+    assert g.path_intro_open
+    press(app,p.SDLK_RETURN)
+    assert not g.path_intro_open
     route = ROUTES[0]
     for index, target, ports in placement(route):
         mouse(p.SDL_MOUSEBUTTONDOWN, room_screen(*LOOSE_POSITIONS[index]))
@@ -272,7 +278,9 @@ def play(app, p, fps, option):
     assert g.solid(*g.route_options[1-option].gate)
     route_hp = g.player.hp
     measuring = True
-    segments.append(walk(gate)+walk(g.choice_goal))
+    route_start=g.time
+    segments.append(walk(gate)+walk(g.choice_goal,engage=combat))
+    route_seconds=g.time-route_start
     measuring = False
     damage = route_hp-g.player.hp
     if option == 0:
@@ -283,7 +291,7 @@ def play(app, p, fps, option):
     interact('clear')
     assert app.game is g and g.layout_revision == 2 and g.player.hp > 0
     assert segments == [5,3,3,2,3,3,(16,20)[option],9], segments
-    print(f'{fps} Hz / route {option+1}: {segments}, {g.time:.1f}s, route damage {damage}, guard {sorted(guard_events)}, final HP {g.player.hp}')
+    print(f'{fps} Hz / route {option+1}'+(' combat' if combat else '')+f': {segments}, route {route_seconds:.2f}s, {g.time:.1f}s, route damage {damage}, guard {sorted(guard_events)}, final HP {g.player.hp}')
 
 
 def main():
@@ -308,6 +316,9 @@ def main():
                 if i:
                     press(app, p.SDLK_r)
                 play(app, p, fps, option)
+            for fps in (30,60,120,144):
+                press(app,p.SDLK_r)
+                play(app,p,fps,0,combat=True)
         finally:
             if app:
                 app.finish()

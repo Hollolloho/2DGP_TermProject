@@ -4,11 +4,13 @@ import json
 import pico2d.pico2d as p
 from .maze_model import Game
 from .game_view import View, LW, LH, PUZZLE_OFFSET_X, CHOICE_CARD_RECTS, CHOICE_CONFIRM_RECT, RESULT_RESTART_RECT
+from .game_view import MAP_CONTROL_RECT
 from .game_audio import Audio
 from .first_person import MouseLook, turned_yaw
 from .window_input import disable_text_input
 from .puzzle_layout import connection_cell, connection_piece_at, on_loose_floor
 from .ui_layout import window_to_logical
+from .game_view import PATH_INTRO_CONFIRM_RECT
 
 
 class PlayMode:
@@ -49,6 +51,16 @@ class PlayMode:
         self.puzzle_mouse_held = False
         self.game.boulder_return_requested = self.game.boulder_exit_requested = False
         self.view.choice_hover = None
+        self.view.map_hover = False
+
+    def toggle_map(self):
+        self.game.map_open = not self.game.map_open
+        self.held.clear()
+
+    def over_map_control(self, point):
+        x,y,w,h = MAP_CONTROL_RECT
+        return (self.game.state == 'explore' and point is not None
+                and x <= point[0] < x+w and y <= point[1] < y+h)
 
     def sync_choice_focus(self):
         owner = self.game if self.game.state == 'puzzle' and self.game.puzzle_tab == 'choice' else None
@@ -102,7 +114,9 @@ class PlayMode:
                 self.sync_mouse()
             elif event.type == p.SDL_WINDOWEVENT and event.window.event in (p.SDL_WINDOWEVENT_ENTER,p.SDL_WINDOWEVENT_LEAVE):
                 self.mouse_inside = event.window.event == p.SDL_WINDOWEVENT_ENTER
-                if not self.mouse_inside:self.view.choice_hover = None
+                if not self.mouse_inside:
+                    self.view.choice_hover = None
+                    self.view.map_hover = False
                 if not self.mouse_inside and self.game.state == 'trap':
                     self.release_input()
                 self.sync_mouse()
@@ -114,6 +128,15 @@ class PlayMode:
                 if event.key.repeat:
                     continue
                 key = event.key.keysym.sym
+                if self.game.state == 'path_room' and self.game.path_intro_open:
+                    self.held.clear()
+                    if key in (p.SDLK_RETURN,p.SDLK_KP_ENTER,p.SDLK_SPACE,p.SDLK_f):
+                        self.game.confirm_path_intro()
+                    elif key == p.SDLK_ESCAPE:
+                        self.game.return_from_path()
+                    elif key == p.SDLK_r:
+                        self.restart()
+                    continue
                 if self.game.state in ('clear','failed') and key in (p.SDLK_RETURN,p.SDLK_KP_ENTER):
                     self.restart()
                     continue
@@ -132,8 +155,7 @@ class PlayMode:
                 if key == p.SDLK_ESCAPE:
                     previous = self.game.state
                     if self.game.map_open:
-                        self.game.map_open = False
-                        self.held.clear()
+                        self.toggle_map()
                     elif self.game.state == 'path_room':
                         self.game.return_from_path()
                     elif self.game.state == 'puzzle':
@@ -155,8 +177,7 @@ class PlayMode:
                     if previous != 'explore' or self.game.state != 'explore':
                         self.held.clear()
                 elif key == p.SDLK_m and self.game.state == 'explore':
-                    self.game.map_open = not self.game.map_open
-                    self.held.clear()
+                    self.toggle_map()
                 elif key == p.SDLK_v and self.game.state == 'explore':
                     self.game.reveal_all = not self.game.reveal_all
                 elif key == p.SDLK_r:
@@ -166,6 +187,13 @@ class PlayMode:
                     self.game.message('output/topdown/manual.png 저장')
             elif event.type == p.SDL_MOUSEBUTTONDOWN and event.button.button == p.SDL_BUTTON_LEFT:
                 point = self.mouse_point(event.button)
+                if self.game.state == 'path_room' and self.game.path_intro_open:
+                    x,y,w,h = PATH_INTRO_CONFIRM_RECT
+                    if point is not None and x <= point[0] < x+w and y <= point[1] < y+h:
+                        self.game.confirm_path_intro()
+                    self.held.clear()
+                    self.puzzle_mouse_held = True
+                    continue
                 if self.choice_owner is not None:
                     control = self.choice_control_at(point)
                     if control is not None and not self.game.choice_confirm_requested:
@@ -174,7 +202,11 @@ class PlayMode:
                 if point is None:
                     self.puzzle_mouse_held = True
                     continue
-                if self.game.state in ('clear','failed'):
+                if self.over_map_control(point):
+                    if not self.puzzle_mouse_held:
+                        self.toggle_map()
+                    self.puzzle_mouse_held = True
+                elif self.game.state in ('clear','failed'):
                     x,y,w,h = RESULT_RESTART_RECT
                     if x <= point[0] < x+w and y <= point[1] < y+h:self.restart()
                     self.puzzle_mouse_held = True
@@ -198,12 +230,16 @@ class PlayMode:
                 if point is None:
                     self.game.cancel_puzzle_drag()
                     self.view.connection_pointer = None
-                if self.game.state == 'path_room' and self.puzzle_mouse_held:
+                if self.game.state == 'path_room' and self.puzzle_mouse_held and not self.game.path_intro_open:
                     if point is not None:
                         self.game.drop_connection(connection_cell(point),shelf=on_loose_floor(point))
                 self.game.puzzle.release()
                 self.puzzle_mouse_held = False
             elif event.type == p.SDL_MOUSEMOTION:
+                if self.game.state == 'path_room' and self.game.path_intro_open:
+                    continue
+                if self.game.state == 'explore':
+                    self.view.map_hover = self.over_map_control(self.mouse_point(event.motion))
                 if self.choice_owner is not None:
                     self.view.choice_hover = self.choice_control_at(self.mouse_point(event.motion))
                 if self.game.state == 'trap':
@@ -245,8 +281,11 @@ class PlayMode:
             # 일반 미로에서는 W가 격자 -X 통로, D가 격자 -Y 통로 방향이다.
             dx, dy = dy, -dx
         self.game.update(dt,dx,dy,bool(self.held & {p.SDLK_LSHIFT,p.SDLK_RSHIFT}))
+        if self.game.state == 'path_room' and self.game.path_intro_open:
+            self.held.clear()
         if previous!=self.game.state:
             self.held.clear()
+            self.view.map_hover = False
         self.sync_choice_focus()
         self.sync_mouse()
         if not self.smoke:

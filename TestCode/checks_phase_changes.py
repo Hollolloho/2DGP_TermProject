@@ -15,6 +15,8 @@ def finish_shift(game):
 
 
 def start_shift(game):
+    if game.state == 'path_room' and game.path_intro_open:
+        assert game.confirm_path_intro()
     game.phase_time = PHASE_SECONDS-.01
     game.update(.02)
     assert game.state == 'shifting'

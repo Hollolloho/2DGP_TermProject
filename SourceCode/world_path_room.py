@@ -6,6 +6,7 @@ ENTER_SECONDS = 1.0
 TRAVERSE_CELLS = 16
 START = (-2.3,1.5)
 REVERSE_START = (5.2,2.5)
+ENTRY_PLANE, EXIT_PLANE = -2.72, 5.55
 LOOSE_POSITIONS = ((-2.5,-.5),(-1.5,-.5),(-1.5,.5),(-2.5,2.5),(-1.5,2.5),
                    (-2.5,3.5),(-1.5,3.5),(-2.5,4.5),(-1.5,4.5))
 FIXED_FLOOR = frozenset({(x,y) for x in (-3,-2) for y in range(-1,5)} | {(-1,1),(4,2),(5,2)})
@@ -56,8 +57,8 @@ class WorldPathRoom:
                        for left,top,right,bottom in self.barriers)
 
     def endpoint(self, x, y):
-        if x < -2.72 and abs(y-1.5) < .35:
+        if x < ENTRY_PLANE and abs(y-1.5) < .35:
             return 'entry'
-        if x > 5.55 and abs(y-2.5) < .35:
+        if x > EXIT_PLANE and abs(y-2.5) < .35:
             return 'exit'
         return None

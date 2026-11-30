@@ -152,12 +152,13 @@ def check_course_and_targets():
         room = game.boulder_room
         puzzle_path = game.puzzle.path[:]
         game.puzzle_reserved_phase = game.next_phase
-        # Default rhythm permits a pure walking crossing after waiting at C.
+        # The final roll now requires a second judgement at the worn notches.
         for _ in range(hz//2):
             game.update(1/hz)
         assert isclose(room.time,.5) and room.z == 0.
+        from .trap_routes import boulder_forward
         for index in range(hz*20):
-            game.update(1/hz,dy=-1)
+            game.update(1/hz,dy=-int(boulder_forward(room)))
             if game.state != 'trap':
                 break
         assert game.state == 'explore' and room.state == 'clear' and room.exit_used == 'front', (hz,room.time,room.z)
@@ -187,7 +188,7 @@ def check_course_and_targets():
         assert not fresh.boulder_exit_requested and not fresh.boulder_return_requested
         assert fresh.player.hp == fresh.player.stamina == 100
         assert (room.time,room.stones,room.player) == frozen and room.player is not fresh.player
-        print(f'PASS: {hz} Hz center-W walking course reaches D without sprint/contact; C cancel and blade/puzzle/new-run stay independent.')
+        print(f'PASS: {hz} Hz walking with one intermediate pause reaches D without sprint/contact; C cancel and blade/puzzle/new-run stay independent.')
 
 
 def check_general_entry(seed, run):

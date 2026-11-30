@@ -235,6 +235,12 @@ class SixLaneView:
         # middle stays clear; all corners sit on the same surface as the rock.
         direction=1 if lane%2==0 else -1
         faces=[]
+        if lane == LANE_COUNT-2:
+            # Small worn notches before the final roll's mouth; no numeric HUD.
+            for side in (-1,1):
+                points = [(side*x,row_height(lane,side*x,z)+.012,z)
+                          for x,z in ((.48,center_z+.88),(.72,center_z+1.),(.48,center_z+1.12),(.55,center_z+1.))]
+                faces.append((points,(168,133,81)))
         for side in (-1,1):
             center_x=side*3.15
             for offset in (-.35,.35):

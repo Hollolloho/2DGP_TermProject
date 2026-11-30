@@ -51,6 +51,8 @@ def inject_mouse(event_type, point, held=True):
 
 
 def run(app):
+    from .check_blade_revision import run as check_blade_revision
+    check_blade_revision(app)
     from .check_trap_reentry import run as check_trap_reentry
     check_trap_reentry(app)
     from .check_guardian_render import run as check_guardian_render
@@ -117,7 +119,7 @@ def run(app):
         app.game = room
         wall, near, far = room.puzzle_gate
         assert room.phase == 2 and (near, far) == ((17, 5), (17, 7))
-        hint = 'F 퍼즐'
+        hint = '퍼즐'
         interact = p.SDLK_f
 
         def HUD_text():
@@ -949,8 +951,9 @@ def run(app):
             app.view.select_readback_target()
             try:
                 x,y,w,h = PHASE_HUD_RECT
-                # 상태 글자 주변은 투명하므로 바의 불투명 트랙만 비교한다.
-                for x,y,w,h in ((x+4,y+4,w-8,h-8),(40,353,84,6),(40,368,84,4)):
+                # The dial intentionally animates over a transparent centre.
+                # Compare the opaque resource tracks while its anchor is tested separately.
+                for x,y,w,h in ((40,353,84,6),(40,368,84,4)):
                     rect = p.SDL_Rect(x*SCALE,y*SCALE,w*SCALE,h*SCALE)
                     pixels = (ctypes.c_ubyte*(rect.w*rect.h*4))()
                     assert p.SDL_RenderReadPixels(p.renderer,rect,p.SDL_PIXELFORMAT_RGBA32,pixels,rect.w*4) == 0

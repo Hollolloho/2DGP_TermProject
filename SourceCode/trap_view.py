@@ -4,7 +4,7 @@ import struct
 import ctypes
 import pico2d.pico2d as p
 from .first_person import submit_mesh, view_axes
-from .maze_model import TRAP_LENGTH, TRAP_HALF_WIDTH, TRAP_HEIGHT, TRAP_LATERAL, BLADE_RADIUS, TRAP_PLANES, blade_position
+from .maze_model import TRAP_LENGTH, TRAP_HALF_WIDTH, TRAP_HEIGHT, TRAP_LATERAL, BLADE_RADIUS, TRAP_PLANES, BLADE_HALF_THICKNESS, blade_position
 
 WIDTH, HEIGHT, TOP = 1280, 800, 60
 FOCAL = 790.0
@@ -127,6 +127,66 @@ class Corridor(CorridorPlanes):
                           ('raw_ceiling','sprite/surfaces/materials/ceiling_damp.png'),
                           ('blade','sprite/traps/iron_blade.png')]:
             view.images[name]=view.load(path)
+        self.blade_outline = self.blade_profile()
+
+    def blade_profile(self):
+        # Sample the already loaded alpha once. A circular extrusion would leave
+        # a detached hoop across the saw's transparent notches.
+        image = self.view.images['blade']
+        target = p.SDL_GetRenderTarget(p.renderer)
+        texture = p.SDL_CreateTexture(p.renderer,p.SDL_PIXELFORMAT_RGBA8888,
+                                      p.SDL_TEXTUREACCESS_TARGET,image.w,image.h)
+        assert texture,p.SDL_GetError()
+        pixels = (ctypes.c_ubyte*(image.w*image.h*4))()
+        try:
+            p.SDL_SetRenderTarget(p.renderer,texture)
+            p.SDL_SetTextureBlendMode(image.texture,p.SDL_BLENDMODE_NONE)
+            p.SDL_RenderCopy(p.renderer,image.texture,None,None)
+            assert p.SDL_RenderReadPixels(p.renderer,None,p.SDL_PIXELFORMAT_RGBA32,pixels,image.w*4)==0
+        finally:
+            p.SDL_SetTextureBlendMode(image.texture,p.SDL_BLENDMODE_BLEND)
+            p.SDL_SetRenderTarget(p.renderer,target)
+            p.SDL_DestroyTexture(texture)
+        cx,cy = image.w/2,image.h/2
+        outline = []
+        for index in range(96):
+            angle = index*math.tau/96
+            c,s = math.cos(angle),math.sin(angle)
+            for radius in range(math.floor(min(cx,cy))-1,0,-1):
+                x,y = round(cx+c*radius),round(cy-s*radius)
+                if pixels[(y*image.w+x)*4+3]>=192:
+                    outline.append((c,s,radius))
+                    break
+        assert len(outline)==96
+        extent = max(r for _,_,r in outline)
+        core = min(r for _,_,r in outline)*.70
+        return tuple((c*r/extent,s*r/extent,(cx+c*r)/image.w,(cy-s*r)/image.h,
+                      (cx+c*core)/image.w,(cy-s*core)/image.h) for c,s,r in outline)
+
+    def blade_geometry(self, game, x, y, z, angle, tint):
+        c,s=math.cos(angle),math.sin(angle)
+        ring=[(x+BLADE_RADIUS*(c*px+s*py),y+BLADE_RADIUS*(c*py-s*px),u,v,su,sv)
+              for px,py,u,v,su,sv in self.blade_outline]
+        count=len(ring);vertices=[];fans=[]
+        for side in (-1,1):
+            center=len(vertices)
+            vertices.append((x,y,z+side*BLADE_HALF_THICKNESS,.5,.5,*tint,255))
+            vertices.extend((px,py,z+side*BLADE_HALF_THICKNESS,u,v,*tint,255)
+                            for px,py,u,v,_,_ in ring)
+            fans.append([(center,center+1+j,center+1+(j+1)%count) if side>0 else
+                         (center,center+1+(j+1)%count,center+1+j) for j in range(count)])
+        base=len(vertices)
+        for px,py,_,_,u,v in ring:
+            shade=.68+.18*max(0.,(py-y)/BLADE_RADIUS)
+            color=tuple(round(channel*shade) for channel in tint)
+            vertices.extend((px,py,z+side*BLADE_HALF_THICKNESS,u,v,*color,255) for side in (-1,1))
+        sides=[]
+        for j in range(count):
+            a,b=base+2*j,base+2*((j+1)%count)
+            sides.extend(((a,b,b+1),(a,b+1,a+1)))
+        near=0 if self.camera(game)[1]<z else 1
+        return vertices, fans[1-near]+sides+fans[near]
+
 
     def draw_exit(self, game):
         """A recessed stone opening, built at the existing exit plane."""
@@ -200,10 +260,23 @@ class Corridor(CorridorPlanes):
             panel(None,z,x-.65*pin,x+.65*pin,axle_y-.65*pin,axle_y+.65*pin,(189,143,81))
             self.quad(game,None,[(x-r*.6,.015,z-.04),(x+r*.6,.015,z-.04),
                       (x+r*.6,.015,z+.04),(x-r*.6,.015,z+.04)],(8,10,10,100))
+            # The floor rail marks the real sweep plane; its bright marker and
+            # short chevron follow the same live centre and travel direction.
+            self.quad(game,None,[(-1.2,.012,z-.025),(1.2,.012,z-.025),
+                                 (1.2,.012,z+.025),(-1.2,.012,z+.025)],(92,65,49))
+            self.quad(game,None,[(x-.10,.016,z-.07),(x+.10,.016,z-.07),
+                                 (x+.10,.016,z+.07),(x-.10,.016,z+.07)],(218,175,98))
+            direction = 1 if blade_position(game.time+.03,index)>blade_position(game.time,index) else -1
+            self.quad(game,None,[(x+direction*.25,.018,z-.08),
+                                 (x+direction*.36,.018,z),(x+direction*.25,.018,z+.08)],(181,139,78))
+
             angle=math.radians(game.time*140+index*45)
-            c,s=math.cos(angle),math.sin(angle)
-            points=[(x+r*(c*dx+s*dy),axle_y+r*(c*dy-s*dx),z) for dx,dy in ((-1,1),(1,1),(1,-1),(-1,-1))]
             im=self.view.images['blade']
-            uv=[((100+u*1045)/im.w,(100+v*1045)/im.h) for u,v in UV]
             tint=tuple(round(v*math.exp(-.035*abs(z-camera_z))) for v in (238,234,218))
-            self.quad(game,'blade',points,tint,uv)
+            vertices,indices=self.blade_geometry(game,x,axle_y,z,angle,tint)
+            submit_mesh(self,game,im.texture,vertices,indices,cull=True)
+            # Crossed, thin metal faces give the suspension thickness at ±90°.
+            self.quad(game,None,[(x,axle_y,z-.018),(x,TRAP_HEIGHT,z-.018),
+                                 (x,TRAP_HEIGHT,z+.018),(x,axle_y,z+.018)],(121,128,121))
+            self.quad(game,None,[(x-.032,axle_y,z-.10),(x+.032,axle_y,z-.10),
+                                 (x+.032,axle_y,z+.10),(x-.032,axle_y,z+.10)],(162,166,156))

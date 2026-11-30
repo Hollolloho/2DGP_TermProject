@@ -29,7 +29,7 @@ def run(app):
         inject_mouse(kind,point,held);app.handle_events()
     def click(point):
         mouse(p.SDL_MOUSEBUTTONDOWN,point);mouse(p.SDL_MOUSEBUTTONUP,point)
-    def capture(name,width,height):
+    def capture(name,width,height,ink=ui.TEXT):
         before=app.game.time,app.game.phase_time
         picture(app);app.game.ui_time+=.4;picture(app)
         assert before==(app.game.time,app.game.phase_time)
@@ -39,7 +39,11 @@ def run(app):
         assert p.SDL_RenderReadPixels(p.renderer,ctypes.byref(rect),p.SDL_PIXELFORMAT_RGBA32,data,width*4)==0
         assert len(set(data[::4]))>16
         frame=pixels(app)
-        assert sum(frame[i:i+3]==bytes(ui.TEXT) for i in range(0,len(frame),4))>=12
+        # Official typefaces use antialiased strokes; do not demand solid ink.
+        with patch.object(app.view,'text'):
+            picture(app);without=pixels(app)
+        assert sum(frame[i:i+3]!=without[i:i+3] for i in range(0,len(frame),4))>=12
+        picture(app)
         surface=p.SDL_CreateRGBSurfaceWithFormatFrom(data,width,height,32,width*4,p.SDL_PIXELFORMAT_RGBA32)
         assert surface
         try:assert p.IMG_SavePNG(surface,str(app.output/f'{name}-{width}x{height}.png').encode('utf-8'))==0
@@ -74,7 +78,7 @@ def run(app):
             press(app,p.SDLK_TAB);assert app.view.choice_focus==2
             press(app,p.SDLK_RETURN)
             assert game.choice_confirm_requested and game.shortcut_choice.selected is None
-            assert '확정 처리 대기' in labels(app)
+            assert '처리 중' in labels(app)
             capture('choice-pending',width,height)
             press(app,p.SDLK_LEFT);click(center(CHOICE_CARD_RECTS[0]))
             assert app.view.choice_focus==2 and game.choice_confirm_requested and game.shortcut_choice.preview==1
@@ -113,8 +117,10 @@ def run(app):
 
             game=fresh();x,y=game.exit
             game.player.x,game.player.y=x+.5,y+.5;game.update_visibility();press(app,p.SDLK_f)
-            assert game.state=='clear' and '중앙 로프에서 탈출했습니다' in labels(app)
-            capture('result-clear',width,height)
+            text = labels(app)
+            assert game.state=='clear' and text.count('탈출 성공') == 1
+            assert 'R · 검수 코스 다시 시작' in text
+            capture('result-clear',width,height,ui.FOCUS)
             press(app,p.SDLK_RETURN)
             assert app.game is not game and app.game.state=='explore' and app.game.test_course and not app.held
             assert not app.game.attack_hits_ms

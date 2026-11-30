@@ -1,0 +1,9 @@
+NotoSerifKR/NotoSerifKR.ttf https://raw.githubusercontent.com/google/fonts/main/ofl/notoserifkr/NotoSerifKR%5Bwght%5D.ttf
+NotoSerifKR/OFL.txt https://raw.githubusercontent.com/google/fonts/main/ofl/notoserifkr/OFL.txt
+NotoSerifKR/METADATA.pb https://raw.githubusercontent.com/google/fonts/main/ofl/notoserifkr/METADATA.pb
+SUIT/SUIT-Regular.ttf https://raw.githubusercontent.com/sun-typeface/SUIT/main/fonts/static/ttf/SUIT-Regular.ttf
+SUIT/OFL.txt https://raw.githubusercontent.com/sun-typeface/SUIT/main/LICENSE
+Original official fonts, unmodified; see each OFL.txt and Noto metadata copyright.
+
+Pretendard/Pretendard-SemiBold.otf https://raw.githubusercontent.com/orioncactus/pretendard/v1.3.9/packages/pretendard/dist/public/static/Pretendard-SemiBold.otf
+Pretendard/OFL.txt https://raw.githubusercontent.com/orioncactus/pretendard/v1.3.9/LICENSE
