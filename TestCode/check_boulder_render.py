@@ -311,13 +311,19 @@ def check_movement_audio(app):
     # Use a traversable route and dispatch through SDL_PollEvent. Count actual
     # mixer starts separately from movement and the stone's continuous pan.
     game.player.x,game.player.y = 10.5,3.5
+    app.audio.update(game)
     with patch.object(p, 'Mix_PlayChannel', wraps=p.Mix_PlayChannel) as play:
         for _ in range(5):
+            queued = play.call_count
             keys(app,(p.SDLK_w,))
+            assert play.call_count == queued
             step(app)
             keys(app)
         assert game.player.x < 10.5 and p.SDLK_w not in app.held
-        assert play.call_count == 0, play.call_args_list
+        assert play.call_count == game.player.foot_contacts
+        assert all(call.args[2] == 0 and any(call.args[1] is sample.wav for sample in app.audio.footstep_samples)
+                   for call in play.call_args_list)
+        play.reset_mock()
         game.player.x,game.player.y = 9.5,6.5
         press(app,p.SDLK_f)
         step(app)
@@ -327,7 +333,7 @@ def check_movement_audio(app):
             step(app)
             keys(app)
         assert game.boulder_room.z > 0. and play.call_count == 1
-    print('PASS: text input disabled, five SDL W down/up pairs moved in each room; zero maze sounds and one continuous stone loop.')
+    print('PASS: text input disabled, key events alone make no sound, maze contacts play the new samples and boulder entry starts one loop.')
 
 
 def check_mouse_look(app):

@@ -1,8 +1,8 @@
 """숏컷 비교·확정·예약·직접 보행을 실제 SDL 이벤트로 검사한다. 사람 플레이 기록은 아니다."""
-from math import ceil
+from math import ceil, isclose
 import ctypes
 import pico2d.pico2d as p
-from SourceCode.maze_model import Game,PHASE_SECONDS,shortest_path
+from SourceCode.maze_model import Game,PHASE_SECONDS,WALK_TILES_PER_SECOND,shortest_path
 from SourceCode.shortcut_choice import CHOICE_START,CHOICE_GOAL
 from SourceCode.game_view import CHOICE_CARD_RECTS,CHOICE_CONFIRM_RECT
 from SourceCode import ui_theme as ui
@@ -37,7 +37,7 @@ def run(app):
                 if max(abs(dx),abs(dy)) < 1e-5:break
                 if abs(dx) > 1e-5:direction,distance = (1 if dx > 0 else -1,0),abs(dx)
                 else:direction,distance = (0,1 if dy > 0 else -1),abs(dy)
-                keys(app,(mapping[direction],));app.update(min(.02,distance/2.5));picture(app)
+                keys(app,(mapping[direction],));app.update(min(.02,distance/WALK_TILES_PER_SECOND));picture(app)
                 if observe is not None:observe()
                 assert game.state == 'explore'
             else:raise AssertionError(('SDL walk blocked',cell,game.player.x,game.player.y))
@@ -108,7 +108,8 @@ def run(app):
             assert game.state == 'explore' and game.grid[other.gate[1]][other.gate[0]] == 1
             gait = game.player.gait_distance
             walk(selected.path)
-            assert (game.player.x,game.player.y) == (CHOICE_GOAL[0]+.5,CHOICE_GOAL[1]+.5)
+            assert all(isclose(position,cell+.5,abs_tol=1e-5)
+                       for position,cell in zip((game.player.x,game.player.y),CHOICE_GOAL))
             assert selected.gate in game.visited and game.player.gait_distance > gait
             capture(f'choice-arrival-{width}.png',width,height)
             walk(tuple(reversed(selected.path)))
@@ -156,7 +157,8 @@ def run(app):
             start = game.time
             walk(game.route_options[index].path,observe)
             assert observed['noticed'] == (index == 0) and observed['moved'] == (index == 0)
-            assert (game.player.x,game.player.y) == (CHOICE_GOAL[0]+.5,CHOICE_GOAL[1]+.5)
+            assert all(isclose(position,cell+.5,abs_tol=1e-5)
+                       for position,cell in zip((game.player.x,game.player.y),CHOICE_GOAL))
             print(f'PASS: reference SDL night/U/initial guardian, route {index+1}: {game.time-start:.2f}s, noticed={observed["noticed"]}, pursuit={observed["moved"]}, HP lost={100-game.player.hp}; automated fixed input, not human safety/playtime evidence.')
 
         # 동시 입력은 별도 사례로 검사해 보통 경로의 보행과 구분한다.

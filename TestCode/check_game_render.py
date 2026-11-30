@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pico2d.pico2d as p
 from SourceCode.maze_model import DIRECTIONS, TRAP_LENGTH, Game, shortest_path
 from SourceCode.maze_model import PHASE_SECONDS, PHASE_WARNING_SECONDS, SHIFT_SWAP_AT
-from SourceCode.maze_model import WALK_SPEED, RUN_SPEED, PLAYER_HALF_SIZE
+from SourceCode.maze_model import WALK_SPEED, WALK_TILES_PER_SECOND, RUN_SPEED, PLAYER_HALF_SIZE
 from SourceCode.maze_model import GUARD_DAMAGE
 from SourceCode.game_view import LW, LH, SCALE, project
 from SourceCode.game_view import PUZZLE_OFFSET_X, PHASE_HUD_RECT
@@ -648,7 +648,7 @@ def run(app):
             before_f = actor.x, actor.y
             press(p.SDLK_f, ticks=1)
             assert room.state == 'explore' and not actor.torch and d in app.held
-            assert actor.x == before_f[0] and isclose(actor.y-before_f[1], -2.5*step)
+            assert actor.x == before_f[0] and isclose(actor.y-before_f[1], -WALK_TILES_PER_SECOND*step)
             inject_key(d, down=False)
             app.handle_events()
             for key, (sx, sy, facing) in zip(grid_keys,
@@ -774,7 +774,8 @@ def run(app):
 
             # 실제 입력으로 8방향의 걷기 주기와 정지·재출발·방향 전환을 검사한다.
             room.grid = [[0]*len(row) for row in room.grid]
-            walk_schedules = {'20 FPS': [.05]*20, **schedules}
+            walk_schedules = {'20 FPS': [.05]*54,
+                              **{name: times*3 for name,times in schedules.items()}}
             facings = ('n', 'w', 's', 'e', 'nw', 'ne', 'sw', 'se')
             turns = (east, south, west, north, (d,), (s,), (w,), (a,))
             turn_facings = ('e', 's', 'w', 'n', 'ne', 'se', 'nw', 'sw')
@@ -785,7 +786,7 @@ def run(app):
                 assert idle['body_texture'] == f'player-{idle_name}'
                 assert len(walk['frames']) == 16
                 period = walk['cycle_distance_px']/WALK_SPEED
-                assert isclose(period, .321, abs_tol=.0005)
+                assert isclose(walk['cycle_distance_px'], 28.754794, abs_tol=.001)
                 offset = walk['phase_offset_frames']
                 entries = walk['idle_entry_frames']
                 entry_phase = min((((frame-offset) % 16)/16 for frame in entries),
@@ -832,7 +833,7 @@ def run(app):
                     start = (actor.gait_phase-.001/period) % 1.
                     assert any(abs((start-(entry-offset)/16+.5) % 1.-.5) <= .5/16+1e-8
                                for entry in entries)
-                print(f'PASS: {walk_name} in 0.321s, turns preserve phase and restart selects a passing pose.')
+                print(f'PASS: {walk_name} in {period:.3f}s, turns preserve phase and restart selects a passing pose.')
             print(f'PASS: 256 SDL speed cases (30/60/120 FPS + variable dt), max error {max_speed_error:.3g} px/s; straight wall stops, swept corners, narrow corridors and immediate release.')
         finally:
             app.game = g
@@ -902,12 +903,19 @@ def run(app):
                 view.draw(room)
                 assert any(pixel & 0xffffff for pixel in body_pixels(room, view.display, SCALE)), 'black return frame'
 
+                # Keep the same occlusion sample positions when walking speed changes.
+                factor = 2.5/WALK_TILES_PER_SECOND
+                def paced(timesteps):
+                    for dt in timesteps:
+                        seconds = dt*factor
+                        ticks = ceil(seconds/.05)
+                        yield from (seconds/ticks for _ in range(ticks))
                 if run:
-                    press(*north, timesteps=[.025, .025, .025, .018])
-                    press(*east, timesteps=[.006])
+                    press(*north, timesteps=paced((.025, .025, .025, .018)))
+                    press(*east, timesteps=paced((.006,)))
                 else:
-                    press(w, ticks=5)
-                    press(d, ticks=5)
+                    press(w, timesteps=paced([step]*5))
+                    press(d, timesteps=paced([step]*5))
                 press(ticks=1)
                 assert all(isclose(actual, expected, abs_tol=1e-6)
                            for actual, expected in zip((actor.x, actor.y), resting))
@@ -1127,7 +1135,7 @@ def run(app):
     before_f = player.x, player.y
     press(p.SDLK_f, ticks=1)
     assert g.state == 'explore' and player.torch and torch_key in app.held
-    assert all(isclose(end-start, direction*2.5*step, abs_tol=1e-9)
+    assert all(isclose(end-start, direction*WALK_TILES_PER_SECOND*step, abs_tol=1e-9)
                for start, end, direction in zip(before_f, (player.x, player.y), torch_step))
     inject_key(torch_key, down=False)
     app.handle_events()

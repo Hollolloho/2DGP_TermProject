@@ -247,6 +247,10 @@
   },
   "clips": {
     "walk-nw": {
+      "step_events": [
+        { "frame": 0, "event": "step_contact_1" },
+        { "frame": 11, "event": "step_contact_2" }
+      ],
       "direction": "nw",
       "loop": true,
       "phase_offset_frames": 0,

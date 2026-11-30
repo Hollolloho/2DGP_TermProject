@@ -1,0 +1,40 @@
+{
+  "audio": {
+    "footsteps": {
+      "files": [
+        "sound/week5/footstep_concrete_000.ogg",
+        "sound/week5/footstep_concrete_001.ogg",
+        "sound/week5/footstep_concrete_003.ogg"
+      ],
+      "volume": 22,
+      "corridor_stride_m": 0.62,
+      "path_walk_min_interval_ms": 360
+    },
+    "cues": {
+      "step": {
+        "file": "sound/stone_step.wav",
+        "volume": 28
+      },
+      "blade": {
+        "file": "sound/blade_pass.wav",
+        "volume": 20
+      },
+      "confirm": {
+        "file": "sound/week5/confirm.wav",
+        "volume": 48
+      },
+      "opened": {
+        "file": "sound/week5/gate_open.wav",
+        "volume": 30
+      },
+      "escape": {
+        "file": "sound/week5/escape.wav",
+        "volume": 34
+      }
+    }
+  },
+  "movement": {
+    "walk_tiles_per_second": 1.0,
+    "run_tiles_per_second": 2.4
+  }
+}

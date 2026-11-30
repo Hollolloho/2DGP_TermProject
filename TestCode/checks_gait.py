@@ -1,7 +1,7 @@
 """실제 지면 거리 기반 보행 검사. 모델 검사는 SDL 없이 실행한다."""
 import math
 from SourceCode.maze_model import Game, COLS, ROWS, DIRECTIONS, PHASE_SECONDS
-from SourceCode.maze_model import WALK_CYCLE_PX, RUN_CYCLE_PX, WALK_SPEED, RUN_SPEED, project
+from SourceCode.maze_model import WALK_CYCLE_PX, RUN_CYCLE_PX, WALK_SPEED, RUN_SPEED, WALK_TILES_PER_SECOND, project
 
 
 SCHEDULES = ([1/30]*30, [1/60]*60, [1/120]*120, [1/144]*144,
@@ -58,8 +58,10 @@ def check_open_corner_entry():
         player = game.player
         player.x, player.y = 17.295, 3.876
         assert not game.solid(16, 3) and game.solid(16, 4)
-        for _ in range(hz//5):
-            game.update(1/hz, -1, 0)
+        seconds = .44/WALK_TILES_PER_SECOND
+        ticks = math.ceil(seconds*hz)
+        for _ in range(ticks):
+            game.update(seconds/ticks, -1, 0)
             assert game.can_stand(player.x, player.y)
             assert player.screen_facing == 'nw'
         assert player.x < 17 and 3.78 < player.y < 3.80 and player.state == 'walk'

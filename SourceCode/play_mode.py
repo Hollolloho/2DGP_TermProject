@@ -8,6 +8,7 @@ from .game_view import MAP_CONTROL_RECT
 from .game_audio import Audio
 from .first_person import MouseLook, turned_yaw
 from .window_input import disable_text_input
+from .presentation import Presentation
 from .puzzle_layout import connection_cell, connection_piece_at, on_loose_floor
 from .ui_layout import window_to_logical
 from .game_view import PATH_INTRO_CONFIRM_RECT
@@ -19,6 +20,7 @@ class PlayMode:
         self.test_course = getattr(args, 'test_course', False)
         self.output = project / "output/topdown" if output is None else output
         self.output.mkdir(parents=True, exist_ok=True)
+        self.presentation = Presentation(project)
         self.view = View(project, course_entrances=self.test_course)
         self.game = self.new_game()
         self.game.reveal_all = args.overview
@@ -33,10 +35,11 @@ class PlayMode:
         self.mouse_inside = self.smoke or bool(p.SDL_GetWindowFlags(p.window) & p.SDL_WINDOW_MOUSE_FOCUS)
         self.mouse = MouseLook(p)
         self.running = True
-        self.audio = Audio(project)
+        self.audio = Audio(project, presentation=self.presentation)
 
     def new_game(self, run_number=0):
-        return Game(self.seed, run_number, self.view.player_catalog['clips'], test_course=self.test_course)
+        return Game(self.seed, run_number, self.view.player_catalog['clips'],
+                    test_course=self.test_course, presentation=self.presentation)
 
     def restart(self):
         self.game = self.new_game(self.game.run_number+1)
@@ -302,6 +305,8 @@ class PlayMode:
 
 
     def render(self, dt):
+        if self.presentation.refresh():
+            self.audio.reload_settings()
         self.view.draw(self.game, 1 / max(.001, dt))
         p.SDL_RenderPresent(p.renderer)
 

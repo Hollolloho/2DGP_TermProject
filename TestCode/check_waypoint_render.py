@@ -2,7 +2,7 @@
 from math import ceil
 import ctypes
 import pico2d.pico2d as p
-from SourceCode.maze_model import Game, PHASE_SECONDS
+from SourceCode.maze_model import Game, PHASE_SECONDS, WALK_TILES_PER_SECOND
 from SourceCode.mouse_maze import BOARD, START_CELL, GOAL_CELL, WAYPOINTS, cell_center
 from SourceCode.game_view import PUZZLE_OFFSET_X
 from .check_game_render import inject_mouse
@@ -123,7 +123,7 @@ def run(app):
             while game.state == 'shifting':app.update(.05)
             assert game.puzzle_open and not game.solid(*wall)
             keys(app,(p.SDLK_a,))
-            for _ in range(40):app.update(.02)
+            advance(2/WALK_TILES_PER_SECOND)
             keys(app)
             assert abs(game.player.y-far[1]-.5) < 1e-6 and far in game.visited
             print(f'PASS: {width}x{height} actual new board: goal-only/2-first rejected, ordered batches, partial rewind, Esc/hit resume, visible 1/2/3 status and next-phase SDL door crossing; scripted errors+15s read+solve {elapsed:.2f}s/60s, not human play timing.')

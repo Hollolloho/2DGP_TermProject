@@ -1,6 +1,7 @@
 """시간대 변형의 연결성·충돌·안전 복귀·기록·자원 유지 검사. SDL 창 없이 실행한다."""
 import math
-from SourceCode.maze_model import (Game, COLS, ROWS, DIRECTIONS, PHASE_SECONDS,
+from SourceCode.frame_timing import advance_frame
+from SourceCode.maze_model import (Game, COLS, ROWS, DIRECTIONS, PHASE_SECONDS, WALK_TILES_PER_SECOND,
                                    PHASE_WARNING_SECONDS, SHIFT_SWAP_AT, GUARD_DAMAGE, RETURN_REASON_SECONDS, distances)
 from SourceCode.mouse_maze import BOARD, MAZE, START_CELL, GOAL_CELL, MouseMaze, cell_at, cell_center
 from .mouse_maze_fixture import legacy_mouse_maze
@@ -357,10 +358,10 @@ def check_first_puzzle():
         assert not game.solid(*wall) and game.maze_layouts.is_valid(game.grid)
         finish_shift(game)
         for _ in range(32):
-            game.update(.025, 0, 1)
+            advance_frame(lambda dt: game.update(dt, 0, 1), 2/(32*WALK_TILES_PER_SECOND))
         assert math.isclose(game.player.y, far[1]+.5, abs_tol=1e-8)
         for _ in range(16):
-            game.update(.025, 0, -1)
+            advance_frame(lambda dt: game.update(dt, 0, -1), 1/(16*WALK_TILES_PER_SECOND))
         on_gate = game.player.x, game.player.y
         assert (int(on_gate[0]), int(on_gate[1])) == wall
         for _ in range(3):
@@ -427,7 +428,7 @@ def check_puzzle_both_sides():
     finish_shift(game)
     assert game.phase == 0 and game.puzzle_open and not game.solid(*wall)
     for _ in range(32):
-        game.update(.025, dy=-1)
+        advance_frame(lambda dt: game.update(dt, dy=-1), 2/(32*WALK_TILES_PER_SECOND))
     assert all(math.isclose(actual, expected)
                for actual, expected in zip((game.player.x, game.player.y), center(near)))
     for position in (center(near), center(far)):

@@ -4,7 +4,7 @@ import math
 from pathlib import Path
 from .checks_phase_changes import check_first_puzzle, check_guardian_puzzle, check_phase_changes, finish_shift
 from .checks_gait import SCHEDULES, check_gait
-from SourceCode.maze_model import WALK_SPEED, project as project_ground
+from SourceCode.maze_model import WALK_SPEED, WALK_TILES_PER_SECOND, project as project_ground
 from SourceCode.maze_model import (Game, COLS, ROWS, DIRECTIONS, distances,
                                    TRAP_LENGTH, TRAP_PLANES, TRAP_LATERAL, BLADE_RADIUS,
                                    PLAYER_RADIUS, blade_position)
@@ -194,7 +194,7 @@ def check_dawn_empty_stamina():
             maze.update(dt, dx=1, sprint=True)
             trap.update(dt, dy=-1, sprint=True)
             assert maze.player.state == 'walk'
-            assert math.isclose(maze.player.x, 10.5+(tick+1)*dt*2.5)
+            assert math.isclose(maze.player.x, 10.5+(tick+1)*dt*WALK_TILES_PER_SECOND)
             assert math.isclose(maze.player.stamina, (tick+1)*dt*8)
             assert math.isclose(trap.player.stamina, maze.player.stamina)
         assert 0 < trap.trap_velocity <= 1.8 and trap.trap_progress > 0
