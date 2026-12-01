@@ -849,7 +849,7 @@ class Game:
                 self.player.sprint_now()
             else:
                 self.player.walk_now()
-        elif self.player.state in ('walk', 'sprint') or self.attack_time >= ATTACK_COOLDOWN:
+        elif self.player.state in ('walk', 'sprint') or self.attack_time >= self.attack_cooldown:
             self.player.rest()
 
     def solid(self, x, y, grid=None):
@@ -1306,8 +1306,13 @@ class Game:
         self.trap_velocity = self.trap_side_velocity = 0.0
         self.update_visibility()
 
+    @property
+    def attack_cooldown(self):
+        clip = self.player_clips.get(self.attack_clip, {})
+        return max(ATTACK_COOLDOWN, sum(clip.get('durations_ms', ())) / 1000)
+
     def attack(self):
-        if self.state != 'explore' or self.map_open or self.attack_time < ATTACK_COOLDOWN:
+        if self.state != 'explore' or self.map_open or self.attack_time < self.attack_cooldown:
             return
         diagonal = DIAGONAL_FACINGS[self.player.direction]
         self.attack_facing = self.player.screen_facing or diagonal

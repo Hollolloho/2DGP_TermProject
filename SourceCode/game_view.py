@@ -69,6 +69,8 @@ class View:
         self.attack_leg_clips = self.player_catalog['clips'].copy()
         if approved_locomotion:
             self.load_player_locomotion(player.parent)
+            for pack in self.player_catalog.get('attack_packs', ()):
+                self.load_player_action_pack(player/pack)
         for name, folder in (('terrain', 'terrain_v1'), ('props', 'props_v1'),
                              ('guardian', 'guardian_motion_v1'), ('shortcuts', 'shortcuts_v1')):
             directory = Path('sprite/quarter')/folder
@@ -145,6 +147,28 @@ class View:
                 if action == 'walk' and 'idle_entry_frames' in pack:
                     clip['idle_entry_frames'] = pack['idle_entry_frames']
                 self.player_catalog['clips'][name] = clip
+
+    def load_player_action_pack(self, directory, data=None):
+        if data is None:
+            data = json.loads((self.root/directory/'catalog.json').read_text(encoding='utf-8'))
+        if any(data[key] != self.player_catalog[key] for key in ('pivot','frame_size')):
+            raise ValueError(f'{directory}/catalog.json has incompatible player geometry')
+        image_keys = {}
+
+        def load_texture(image):
+            if image not in image_keys:
+                texture = f'player-action-{image}'
+                self.images[texture] = self.load(directory/image, pixel=True)
+                image_keys[image] = texture
+            return image_keys[image]
+
+        for name,clip in data['clips'].items():
+            clip['body_texture'] = load_texture(clip.get('image') or data['image'])
+            if 'upper_layer_image' in clip:
+                clip['upper_layer_texture'] = load_texture(clip['upper_layer_image'])
+            if 'durations_ms' in clip:
+                clip['frame_ends_ms'] = tuple(accumulate(clip['durations_ms']))
+            self.player_catalog['clips'][name] = clip
 
     def load(self, path, pixel=False):
         image = p.load_image(str(self.root/path))
@@ -273,6 +297,8 @@ class View:
         return clip, (index+offset) % count
 
     def dagger_frame(self, game, x, y, body, attack_index):
+        if body.get('slash_in_frames'):
+            return None
         # 각 타격에서 같은 검격 효과를 재생하고, 효과의 타격 포즈를 이벤트에 맞춘다.
         time = game.attack_time
         for hit_ms in game.attack_hits_ms:
@@ -325,9 +351,10 @@ class View:
         blend = {'alpha': alpha} if alpha != 255 else {}
         movement = {'walk': 'walk', 'sprint': 'run'}.get(game.player.state)
         if movement and 'upper_layer_rects' in clip:
-            legs = self.moving_attack_legs(game, movement, clip['direction'])
-            self.image('moving-attack', destination, legs, **blend)
-            self.image('moving-attack', destination, clip['upper_layer_rects'][index], **blend)
+            layer_texture = clip.get('upper_layer_texture', 'moving-attack')
+            legs = self.moving_attack_legs(game, movement, clip)
+            self.image(layer_texture, destination, legs, **blend)
+            self.image(layer_texture, destination, clip['upper_layer_rects'][index], **blend)
         else:
             self.image(clip.get('body_texture', 'player'), destination, clip['frames'][index]['rect'], **blend)
 
@@ -338,16 +365,18 @@ class View:
         self.player_body(game, clip, index, (x-px, y-py, width, height),
                          alpha=OCCLUSION_SILHOUETTE_ALPHA)
 
-    def moving_attack_legs(self, game, state, facing):
+    def moving_attack_legs(self, game, state, attack):
         # Keep the view of the legs aligned to the locked upper body. Backward
         # movement plays the same distance-based stride in reverse.
-        clips = self.attack_leg_clips
+        facing = attack['direction']
         name = state+'-'+facing
-        if name not in clips:
-            # Cardinal sprints use diagonal sprites in normal play. During a
-            # cardinal attack use the matching walk legs to keep both views aligned.
-            name = 'walk-'+facing
-        clip = clips[name]
+        if 'movement_legs' in attack:
+            clip = attack['movement_legs'][state]
+        else:
+            # The legacy sheet has diagonal run legs and cardinal walk legs.
+            if name not in self.attack_leg_clips:
+                name = 'walk-'+facing
+            clip = self.attack_leg_clips[name]
         frames = clip['leg_layer_rects']
         ax, ay = ATTACK_FORWARD[facing]
         mx, my = ATTACK_FORWARD.get(game.player.screen_facing, (ax, ay))

@@ -34,6 +34,7 @@
   "collision": "Use existing Game.can_stand; art bounds are not a collider",
   "visual_body_height_approx_px": 48,
   "hurt_offset_policy": "visual-only short backstep; do not also apply to physics root; shadow follows visual root",
+  "attack_packs": ["second_take_se"],
   "locomotion_packs": {
     "n": {"idle": "player_explorer_field_north_omni_v1", "walk": "player_explorer_field_north_omni_v1", "torch_mount": [37, 22]},
     "ne": {"idle": "player_explorer_field_ne_omni_v1", "walk": "player_explorer_field_ne_omni_v1", "idle_entry_frames": [5, 13], "torch_mount": [27, 22]},

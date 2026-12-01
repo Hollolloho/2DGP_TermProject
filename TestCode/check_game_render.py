@@ -422,7 +422,7 @@ def run(app):
         commands = (('n', north, (-1, -1)), ('s', south, (1, 1)),
                     ('w', west, (-1, 1)), ('e', east, (1, -1)),
                     ('nw', (w,), (-1, 0)), ('ne', (d,), (0, -1)),
-                    ('sw', (a,), (0, 1)), ('se', (s,), (1, 0)))
+                    ('sw', (a,), (0, 1)))
         fx_starts = view.dagger_fx['frame_starts_ms']
         assert fx_starts == [200, 217, 233, 250, 267, 283, 300, 317, 333, 350, 367, 383]
         # 각 검격의 프레임 중앙과 타격 경계 전후를 검사한다.
@@ -528,7 +528,76 @@ def run(app):
         finally:
             view.image = image
             p.SDL_SetRenderTarget(p.renderer, None)
-        print('PASS: SDL 8 attack directions, 233/466ms body frames and hits, tip-aligned effect pixels and draw layer.')
+        print('PASS: seven legacy attack directions, 233/466ms hits, tip-aligned effect pixels and draw layer.')
+
+    def check_southeast_attack(room):
+        view = app.view
+        room.player.x, room.player.y = 15.5, 11.5
+        room.guard, room.guard_hp = (16, 11), 3
+        room.attack_time = 10.
+        press(s, ticks=1)
+        press(ticks=1)
+        click_attack()
+        clip = room.player_clips['attack-se']
+        assert room.attack_clip == 'attack-se' and room.attack_hits_ms == (300,)
+        assert len(clip['frames']) == len(clip['upper_layer_rects']) == len(clip['torch_mounts']) == 63
+        ends = list(accumulate(clip['durations_ms']))
+        assert all(ms > 0 for ms in clip['durations_ms'])
+        assert [ends[i] for i in (5, 19, 22, 26, 31, 47, 62)] == [25, 215, 265, 300, 385, 620, 800]
+        assert clip['fps_nominal'] is None and clip['slash_in_frames']
+        assert view.player_pose(room) == (clip, 0)
+        # 한 셀마다 가운데 시점을 찍고 실제 타격·복귀 경계도 따로 넘는다.
+        probes = {(lo+hi)/2000: i for i, (lo, hi) in enumerate(zip([0]+ends, ends))}
+        probes.update({.299: 26, .3: 27, .301: 27, .75: bisect_right(ends, 750), .799: 62})
+        room.player.torch = True
+        try:
+            with patch.object(view, 'world_scale', 1), patch.object(view, 'image', wraps=view.image) as draw, \
+                    patch.object(view, 'effect') as effect:
+                for at, index in sorted(probes.items()):
+                    interval = at-room.attack_time
+                    steps = ceil(interval/.05)
+                    press(timesteps=[interval/steps]*steps)
+                    if room.attack_time < at:
+                        press(timesteps=[at-room.attack_time])
+                    assert view.player_pose(room) == (clip, index), (at, index)
+                    assert room.guard_hp == (3 if at < .3 else 2)
+                    draw.reset_mock()
+                    effect.reset_mock()
+                    view.player(180, 140, room)
+                    draw.assert_called_once_with(clip['body_texture'], (148, 86, 64, 64), clip['frames'][index]['rect'])
+                    ax, ay = clip['torch_mounts'][index]
+                    effect.assert_called_once_with('torch', 148+ax, 86+ay, room.time, .22)
+                    if at in (.299, .75, .799):
+                        click_attack()
+                        assert isclose(room.attack_time, at)
+                press(timesteps=[.8-room.attack_time])
+                assert view.player_pose(room) == (room.player_clips['idle-se'], 0)
+                click_attack()
+                assert room.attack_time == 0 and room.attack_clip == 'attack-se'
+                movements = (((s,), 'se', 'walk'), ((w,), 'nw', 'walk'),
+                             ((w, p.SDLK_LSHIFT), 'nw', 'sprint'), ((s, p.SDLK_LSHIFT), 'se', 'sprint'))
+                for keys, facing, state in movements:
+                    press(*keys, ticks=1)
+                    assert room.player.state == state and room.player.screen_facing == facing
+                    body, index = view.player_pose(room)
+                    assert body is clip and room.attack_facing == 'se'
+                    draw.reset_mock()
+                    view.player(180, 140, room)
+                    layers = [call.args for call in draw.call_args_list]
+                    leg_clip = clip['movement_legs']['walk' if state == 'walk' else 'run']
+                    leg_rects = leg_clip['leg_layer_rects']
+                    phase = room.player.gait_phase if facing == 'se' else (-room.player.gait_phase) % 1
+                    leg_index = int(phase*len(leg_rects)+1e-9) + leg_clip.get('phase_offset_frames', 0)
+                    expected = (leg_rects[leg_index % len(leg_rects)], clip['upper_layer_rects'][index])
+                    assert layers == [(clip['upper_layer_texture'], (148, 86, 64, 64), rect) for rect in expected]
+                    draw.reset_mock()
+                    view.player_silhouette(180, 140, room)
+                    assert [call.args for call in draw.call_args_list] == layers
+                    silhouette_alphas = {call.kwargs['alpha'] for call in draw.call_args_list}
+                    assert len(silhouette_alphas) == 1 and 0 < silhouette_alphas.pop() < 255
+        finally:
+            room.player.torch = False
+        print('PASS: SE 63 timing slots in 800ms, single 300ms hit, full recovery, moving layers, torch and silhouette.')
 
     def check_attack_render():
         room = Game(g.seed, player_clips=app.view.player_catalog['clips'])
@@ -593,6 +662,7 @@ def run(app):
             assert room.guard_hp == 2
             assert app.view.player_frame(room) == clip['frames'][hit['frame']]['rect']
             check_dagger_timeline(room)
+            check_southeast_attack(room)
             press(p.SDLK_r)
             assert app.game is not room and app.game.attack_facing is None and app.game.attack_clip is None
             assert app.game.guard_hp == 3
@@ -1213,6 +1283,7 @@ def run(app):
         'sdl_walk_new_passage':True,'sdl_phase_map':True,'sdl_phase_trap_return':True,
         'sdl_closed_wall_blocks':True,'new_wall_hides_old_visibility_cache':True,
         'sdl_attack_direction_hit_and_restart':True,
-        'sdl_attack_233_466ms_double_hit_all_directions':True,
+        'sdl_attack_233_466ms_double_hit_seven_directions':True,
+        'sdl_attack_se_300ms_single_hit_800ms_recovery':True,
         'sdl_animated_dagger':True,
         'sdl_R_before_after_swap':True},indent=2),encoding='utf-8')
