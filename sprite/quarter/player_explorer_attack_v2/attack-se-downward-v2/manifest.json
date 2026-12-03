@@ -1,0 +1,330 @@
+{
+  "schema": "explorer.pico2d.v1",
+  "image": "spritesheet.png",
+  "sheet_size": [
+    1280,
+    64
+  ],
+  "frame_size": [
+    64,
+    64
+  ],
+  "pivot": [
+    32,
+    54
+  ],
+  "sampling": "nearest",
+  "clips": {
+    "attack-se": {
+      "state": "attack",
+      "direction": "se",
+      "loop": false,
+      "frames": [
+        {
+          "rect": [
+            0,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "rect": [
+            64,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "rect": [
+            128,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "rect": [
+            192,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "rect": [
+            256,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "rect": [
+            320,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "rect": [
+            384,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "rect": [
+            448,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "rect": [
+            512,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "rect": [
+            576,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "rect": [
+            640,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "rect": [
+            704,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "rect": [
+            768,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "rect": [
+            832,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "rect": [
+            896,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "rect": [
+            960,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "rect": [
+            1024,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "rect": [
+            1088,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "rect": [
+            1152,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "rect": [
+            1216,
+            0,
+            64,
+            64
+          ]
+        }
+      ],
+      "durations_ms": [
+        80,
+        60,
+        50,
+        40,
+        80,
+        30,
+        20,
+        20,
+        20,
+        20,
+        60,
+        40,
+        40,
+        70,
+        40,
+        70,
+        50,
+        60,
+        90,
+        80
+      ],
+      "events": [
+        {
+          "frame": 9,
+          "at_ms": 400,
+          "name": "hit"
+        }
+      ]
+    }
+  },
+  "duration_ms": 1020,
+  "master": {
+    "image": "master.png",
+    "frame_directory": "frames",
+    "size": [
+      3840,
+      1920
+    ],
+    "columns": 8,
+    "frame_size": [
+      480,
+      480
+    ],
+    "pivot": [
+      240,
+      405
+    ],
+    "count": 32,
+    "durations_ms": [
+      40,
+      40,
+      20,
+      40,
+      50,
+      40,
+      20,
+      40,
+      20,
+      30,
+      20,
+      20,
+      20,
+      20,
+      30,
+      30,
+      20,
+      20,
+      40,
+      20,
+      50,
+      40,
+      20,
+      50,
+      20,
+      30,
+      40,
+      20,
+      20,
+      30,
+      40,
+      80
+    ],
+    "source_sample_indices": [
+      0,
+      2,
+      4,
+      5,
+      7,
+      9,
+      11,
+      12,
+      14,
+      15,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      27,
+      28,
+      30,
+      32,
+      33,
+      35,
+      36,
+      38,
+      41,
+      42,
+      43,
+      44,
+      45
+    ],
+    "selected_indices": [
+      0,
+      2,
+      4,
+      5,
+      6,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      16,
+      18,
+      19,
+      21,
+      22,
+      24,
+      26,
+      28,
+      31
+    ],
+    "hit_frame": 13
+  },
+  "source_clip": "Sword And Shield Downward Slash",
+  "mixamo_id": "c9cc4fd7-b96c-11e4-a802-0aaa78deedf9",
+  "source_fbx": "https://huggingface.co/datasets/Linzhan/Mixamo-Animations-Characters/blob/main/animation_motion/Sword_And_Shield_Slash_5.fbx",
+  "previous_take_id": "attack-se-downward",
+  "weapon_edit": "Hold the forward-facing blade beside the lead knee through follow-through; turn it back toward idle during the hip-level recovery."
+}
