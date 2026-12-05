@@ -16,11 +16,13 @@ from .path_connection import DIRECTIONS as CONNECTION_DIRECTIONS, RUNES
 from .puzzle_layout import ROOM_ORIGIN, ROOM_SCALE, room_point, connection_cell, on_loose_floor
 from .world_path_room import FIXED_FLOOR, LOOSE_POSITIONS, ENTER_SECONDS
 from .ui_layout import LOGICAL_WIDTH,LOGICAL_HEIGHT,fit_viewport
+from .presentation import Presentation
 from . import ui_theme as ui
 
 LW, LH, SCALE = LOGICAL_WIDTH, LOGICAL_HEIGHT, 2
 MAP_RECT = (0, 0, LW, LH)
 PHASE_HUD_RECT = (294, 2, 52, 52)
+CENTER_COMPASS = (LW-ui.SAFE-16, 27)
 PHASE_BANDS = (((145,119,76),(188,158,100)),
                ((64,78,97),(89,108,132)),
                ((119,69,57),(160,95,76)))
@@ -41,13 +43,14 @@ WALL_NEIGHBORS = ((0, -1, 1), (1, 0, 2), (0, 1, 4), (-1, 0, 8))
 MEMORY_LIGHT = .32
 LIGHT_FADE_SECONDS = .20
 TORCH_MOUNT_HEIGHT = 24
-OCCLUSION_SILHOUETTE_ALPHA = 176
 PLAYER_ATLAS_DIR = Path('sprite/quarter/player_explorer_attack_v2')
+PLAYER_ACTIONS_DIR = PLAYER_ATLAS_DIR.parent/'player_explorer_actions_v1'
 
 
 class View:
-    def __init__(self, root, *, approved_locomotion=True, course_entrances=False):
+    def __init__(self, root, *, approved_locomotion=True, course_entrances=False, presentation=None):
         self.root = Path(root)
+        self.presentation = Presentation(root) if presentation is None else presentation
         self.course_entrances = course_entrances
         self.images, self.effects = {}, {}
         self.text_cache={}
@@ -69,6 +72,7 @@ class View:
         self.attack_leg_clips = self.player_catalog['clips'].copy()
         if approved_locomotion:
             self.load_player_locomotion(player.parent)
+            self.load_player_actions()
             for pack in self.player_catalog.get('attack_packs', ()):
                 self.load_player_action_pack(player/pack)
         for name, folder in (('terrain', 'terrain_v1'), ('props', 'props_v1'),
@@ -106,6 +110,11 @@ class View:
         self.phase_face = self.target(52*PHASE_SAMPLE, 52*PHASE_SAMPLE)
         p.SDL_SetTextureScaleMode(self.phase_face, p.SDL_ScaleModeLinear)
         self.phase_rect = None
+        self.center_bearing = None
+        self.compass_held = False
+        self.tool_action = None
+        self.tool_started_at = 0.
+        self.map_visible = False
         self.interaction_prompt = self.interaction_prompt_rect = None
         self.arrival_notice = None
         self.arrival_opacity = 1.
@@ -148,6 +157,15 @@ class View:
                     clip['idle_entry_frames'] = pack['idle_entry_frames']
                 self.player_catalog['clips'][name] = clip
 
+    def load_player_actions(self):
+        path = self.root/PLAYER_ACTIONS_DIR/'catalog.json'
+        if not path.is_file():
+            return
+        data = json.loads(path.read_text(encoding='utf-8'))
+        self.load_player_action_pack(PLAYER_ACTIONS_DIR, data)
+        for pack in data.get('packs', ()):
+            self.load_player_action_pack(PLAYER_ACTIONS_DIR/pack)
+
     def load_player_action_pack(self, directory, data=None):
         if data is None:
             data = json.loads((self.root/directory/'catalog.json').read_text(encoding='utf-8'))
@@ -176,11 +194,11 @@ class View:
         p.SDL_SetTextureBlendMode(image.texture, p.SDL_BLENDMODE_BLEND)
         return image
 
-    def atlas(self, x, y, name, frame, tint=(255, 255, 255), opacity=1.):
+    def atlas(self, x, y, name, frame, tint=(255, 255, 255), opacity=1., *, scale=None):
         item = self.atlases[name][frame]
         sx, sy, w, h = item['rect']
         px, py = item['pivot']
-        scale = self.world_scale
+        scale = self.world_scale if scale is None else scale
         self.image(name, (x-px*scale, y-py*scale, w*scale, h*scale),
                    (sx, sy, w, h), tint, alpha=round(255*opacity))
 
@@ -278,11 +296,30 @@ class View:
 
     def player_pose(self, game):
         clips = self.player_catalog['clips']
+        if self.tool_action == 'map' and (pose := self.tool_pose(game,'map')):
+            return pose
         attack_index = self.attack_frame_index(game)
         if attack_index is not None:
             return clips[game.attack_clip], attack_index
+        if game.player_hurt_at is not None:
+            elapsed_ms = (game.time-game.player_hurt_at)*1000
+            hurt = clips.get(game.locomotion_clip_name('hurt'))
+            if hurt:
+                index = bisect_right(tuple(accumulate(hurt['durations_ms'])),elapsed_ms)
+                if index < len(hurt['frames']):
+                    return hurt,index
+        if self.tool_action == 'compass' and (pose := self.tool_pose(game,'compass')):
+            return pose
         state = {'walk': 'walk', 'sprint': 'run'}.get(game.player.state, 'idle')
         return self.locomotion_pose(game, state)
+
+    def tool_pose(self, game, action):
+        clips = self.player_catalog['clips']
+        if (clip := clips.get(game.locomotion_clip_name(action))) is None:
+            return None
+        elapsed_ms = (game.ui_time-self.tool_started_at)*1000
+        index = min(len(clip['frames'])-1,bisect_right(clip['frame_ends_ms'],elapsed_ms))
+        return clip,index
 
     def locomotion_pose(self, game, state):
         name = game.locomotion_clip_name(state)
@@ -328,9 +365,13 @@ class View:
         px, py = self.player_catalog['pivot']
         left, top = x-px*scale, y-py*scale
         mounts = clip.get('torch_mounts') if game.player.torch else None
+        mount_index = index
+        if game.player.torch and not mounts and clip.get('state') == 'hurt':
+            idle, mount_index = self.locomotion_pose(game,'idle')
+            mounts = idle.get('torch_mounts')
         torch = None
         if mounts:
-            ax, ay = mounts[index]
+            ax, ay = mounts[mount_index]
             torch = (left+ax*scale, top+ay*scale, game.time, .22*scale)
         torch_in_front = clip.get('direction') in ('n', 'ne', 'e', 'nw')
 
@@ -362,8 +403,10 @@ class View:
         clip, index = self.player_pose(game)
         _, _, width, height = clip['frames'][index]['rect']
         px, py = self.player_catalog['pivot']
+        occlusion = self.presentation.data['occlusion']
+        alpha = occlusion['book_player_alpha'] if self.tool_action == 'map' else occlusion['player_alpha']
         self.player_body(game, clip, index, (x-px, y-py, width, height),
-                         alpha=OCCLUSION_SILHOUETTE_ALPHA)
+                         alpha=alpha)
 
     def moving_attack_legs(self, game, state, attack):
         # Keep the view of the legs aligned to the locked upper body. Backward
@@ -401,9 +444,10 @@ class View:
         index = bisect_right(tuple(accumulate(clip['durations_ms'])), round(elapsed, 8))
         return clip['frames'][min(index,len(clip['frames'])-1)]
 
-    def guardian(self, x, y, game, tint):
+    def guardian(self, x, y, game, tint, *, silhouette=False):
         frame = self.guardian_pose(game)
-        self.atlas(x, y, 'guardian', frame, tint)
+        alpha = self.presentation.data['occlusion']['guardian_alpha'] if silhouette else 255
+        self.atlas(x, y, 'guardian', frame, tint, opacity=alpha/255)
         item = self.atlases['guardian'][frame]
         px,py = item['pivot']
         for part in item.get('overhangs', ()):
@@ -411,7 +455,9 @@ class View:
             sx,sy,w,h = part['rect']
             scale = self.world_scale
             self.image('guardian',(x+(ox-px)*scale,y+(oy-py)*scale,w*scale,h*scale),
-                       (sx,sy,w,h),tint)
+                       (sx,sy,w,h),tint,alpha=alpha)
+
+    def guardian_status(self, x, y, game):
         if game.guard_attack_at is not None:
             self.text('!', x-3, y-68*self.world_scale, (255,204,112), size='font')
         if game.time < game.guard_alert_until:
@@ -427,7 +473,8 @@ class View:
         wick = self.atlases['props'][frame].get('wick_anchor')
         if wick is not None and not game.player.torch:
             px, py = self.atlases['props'][frame]['pivot']
-            self.effect('torch', x+(wick[0]-px)*scale, y+(wick[1]-py)*scale, game.time, .26*scale)
+            flame_scale = self.presentation.data['wall_brazier']['flame_scale']
+            self.effect('torch', x+(wick[0]-px)*scale, y+(wick[1]-py)*scale, game.time, flame_scale*scale)
 
     def world(self, x, y):
         sx, sy = project(x, y)
@@ -476,8 +523,36 @@ class View:
     def entrance_frame(self, kind, opened, facing):
         state = 'open' if opened else 'closed'
         if self.course_entrances:
+            facing = self.presentation.data['doors']['course_facing'].get(facing,facing)
             return 'course-entrances', f'{kind}_{state}_{facing}'
         return 'shortcuts', f'puzzle_{state}_{facing}'
+
+    def gate(self, x, y, kind, opened, facing, tint):
+        settings = self.presentation.data['doors']
+        scale = self.world_scale*settings['gate_scale']
+        atlas, name = self.entrance_frame(kind,opened,facing)
+        if not (self.course_entrances and opened):
+            self.atlas(x,y,atlas,name,tint,scale=scale)
+            return
+        left,right,top_l,top_r,bottom_l,bottom_r = settings['maze_aperture' if kind == 'maze' else 'route_aperture']
+        if facing in ('east','west'):
+            top_l,top_r,bottom_l,bottom_r = top_r,top_l,bottom_r,bottom_l
+        frame = self.atlases[atlas][name]
+        sx,sy,width,height = frame['rect']
+        px,py = frame['pivot']
+        strips = (((0,0),(left,0),(left,height),(0,height)),
+                  ((right,0),(width,0),(width,height),(right,height)),
+                  ((left,0),(right,0),(right,top_r),(left,top_l)),
+                  ((left,bottom_l),(right,bottom_r),(right,height),(left,height)))
+        image = self.images[atlas]
+        vertices = bytearray()
+        for strip in strips:
+            for index in (0,1,2,0,2,3):
+                u,v = strip[index]
+                vertices.extend(VERTEX.pack(x+(u-px)*scale,y+(v-py)*scale,*tint,255,
+                                            (sx+u)/image.w,(sy+v)/image.h))
+        buffer = ctypes.create_string_buffer(bytes(vertices))
+        assert p.SDL_RenderGeometry(p.renderer,image.texture,ctypes.cast(buffer,ctypes.POINTER(p.SDL_Vertex)),24,None,0) == 0
 
     def shortcut(self, x, y, facing, arrival, tint, kind='blade'):
         if self.course_entrances:
@@ -488,6 +563,10 @@ class View:
 
     def path_door(self, x, y, facing, opened, tint):
         self.atlas(x,y,*self.entrance_frame('slab',opened,facing),tint)
+
+    def room_portal(self, x, y, atlas, frame, tint):
+        scale = self.world_scale*self.presentation.data['doors']['slab_portal_scale']
+        self.atlas(x,y,atlas,frame,tint,scale=scale)
 
     @staticmethod
     def boulder_sign_mount(game):
@@ -598,6 +677,12 @@ class View:
         scene = []
         player_x, player_y = self.world(game.player.x, game.player.y)
         show_silhouette = False
+        occluders = []
+        occlusion = self.presentation.data['occlusion']
+        wall_width,wall_height = occlusion['wall_footprint_px']
+        gate_width,gate_height = occlusion['gate_footprint_px']
+        gate_scale = self.presentation.data['doors']['gate_scale']
+        gate_cover = gate_width*gate_scale,gate_height*gate_scale
         in_exploration_view = game.state == 'explore' and not game.reveal_all
         drawn_cells = {(x, y) for y in range(ROWS) for x in range(COLS)} if game.reveal_all else game.observed
         sign_mount = self.boulder_sign_mount(game)
@@ -623,6 +708,7 @@ class View:
             before, after = option.path[path_index-1], option.path[path_index+1]
             if door_visible(option.gate, (before, after)):
                 choice_gates[option.gate] = index, before
+        brazier_lit = not game.player.torch and (game.reveal_all or game.torch_cell in game.visible)
         for x, y in drawn_cells:
             sx, sy = self.world(x+.5, y+.5)
             if not (left-32 <= sx <= left+width+32 and top-16 <= sy <= top+height+80):
@@ -636,23 +722,27 @@ class View:
                 _, near, _ = gate
                 facing = {(0, 1): 'south', (1, 0): 'east', (0, -1): 'north', (-1, 0): 'west'}
                 direction = facing[near[0]-x, near[1]-y]
-                place(self.atlas, x+.5, y+.5, *self.entrance_frame('maze',game.puzzle_open,direction),
-                      self.tile_tint(game, x, y))
+                place(self.gate,x+.5,y+.5,'maze',game.puzzle_open,direction,self.tile_tint(game,x,y))
+                occluders.append((sx,sy,*gate_cover))
                 continue
             if (x,y) in choice_gates:
                 index,before = choice_gates[x,y]
                 facing = {(0,1):'south',(1,0):'east',(0,-1):'north',(-1,0):'west'}[before[0]-x,before[1]-y]
                 opened = game.shortcut_choice.opened and game.shortcut_choice.selected == index
-                place(self.atlas,x+.5,y+.5,*self.entrance_frame(f'route{index+1}',opened,facing),self.tile_tint(game,x,y))
+                place(self.gate,x+.5,y+.5,f'route{index+1}',opened,facing,self.tile_tint(game,x,y))
+                occluders.append((sx,sy,*gate_cover))
                 continue
             if game.grid[y][x]:
                 mask = self.wall_mask(game, x, y)
+                if brazier_lit and (x,y) == game.torch_wall:
+                    gain = self.presentation.data['wall_brazier']['wall_tint_gain']
+                    tint = tuple(min(255,round(channel*factor)) for channel,factor in zip(tint,gain))
                 place(self.shifting_wall, x+.5, y+.5, f'wall_{mask}', tint, brightness, (x, y), game,
                       remembered=not (game.reveal_all or (x, y) in game.visible
                                       or (sign_visible and (x, y) == sign_mount[2])))
                 # Approximate overlap with the solid part of a foreground tile.
-                if in_exploration_view and abs(sx-player_x) < 34 and 0 < sy-player_y <= 48:
-                    show_silhouette = True
+                if (x,y) in game.visible:
+                    occluders.append((sx,sy,wall_width,wall_height))
 
         if sign_visible:
             tint,brightness = self.terrain_light(game, *game.boulder_entry)
@@ -721,17 +811,27 @@ class View:
             markers.append(('L',sx+18*self.world_scale,sy,color))
             self.line(sx-10*self.world_scale,sy+6*self.world_scale,sx+10*self.world_scale,sy+6*self.world_scale,color)
 
-        if game.guard_hp and (game.guard in game.visible or game.reveal_all):
+        visible_guard = game.guard_hp and (game.reveal_all or (game.guard in game.visible
+                        and game.clear_line_to(game.guard_x,game.guard_y)))
+        if visible_guard:
             x, y = game.guard
-            place(self.guardian, game.guard_x, game.guard_y, game, self.tile_tint(game, x, y))
+            guard_tint = self.tile_tint(game,x,y)
+            guard_x,guard_y = self.world(game.guard_x,game.guard_y)
+            place(self.guardian,game.guard_x,game.guard_y,game,guard_tint)
         place(self.player, game.player.x, game.player.y, game)
         # Remembered walls form the dim background of the currently visible scene.
         # A mounted arch uses its floor cell depth so adjacent tiles of its backing
         # wall cannot cover its frame. Visible foreground walls still sort after it.
         for _, draw, params in sorted(scene, key=lambda item: item[0]):
             draw(*params)
-        # Keep the depth-sorted scene intact and reveal only the player's pose.
-        if show_silhouette:
+        def foreground_covers(x, y):
+            return any(abs(sx-x) < width and 0 < sy-y <= height for sx,sy,width,height in occluders)
+
+        if visible_guard:
+            if in_exploration_view and foreground_covers(guard_x,guard_y):
+                self.guardian(guard_x,guard_y,game,guard_tint,silhouette=True)
+            self.guardian_status(guard_x,guard_y,game)
+        if in_exploration_view and (show_silhouette or foreground_covers(player_x,player_y)):
             self.player_silhouette(player_x, player_y, game)
         for marker in markers:
             self.badge(*marker)
@@ -879,7 +979,7 @@ class View:
         assert p.SDL_RenderGeometry(p.renderer,None,ctypes.cast(buf,ctypes.POINTER(p.SDL_Vertex)),len(raw)//VERTEX.size,None,0)==0
 
     def hud_phase(self, game):
-        self.phase_rect = (6,2,52,52) if game.state == 'puzzle' or game.map_open else PHASE_HUD_RECT
+        self.phase_rect = (6,2,52,52) if game.state == 'puzzle' or self.map_visible else PHASE_HUD_RECT
         previous = p.SDL_GetRenderTarget(p.renderer)
         scale = PHASE_SAMPLE
         center = 26*scale
@@ -927,8 +1027,41 @@ class View:
         assert p.SDL_RenderCopyExF(p.renderer,image.texture,source,destination,
             math.degrees(angle+math.pi/2),center,p.SDL_FLIP_NONE)==0
 
+    def draw_center_compass(self, viewport):
+        if self.center_bearing is None:
+            return
+        vx, vy, vw, vh = viewport
+        scale = vw/LW
+        cx = vx+CENTER_COMPASS[0]*scale
+        cy = vy+CENTER_COMPASS[1]*vh/LH
+
+        def dim(color):
+            return tuple(round(channel*self.phase_light) for channel in color)
+
+        rim = dim(ui.BRASS)
+        self.ring_arc(cx,cy,7.5*scale,15*scale,0,math.tau,dim(ui.SURFACE))
+        self.ring_arc(cx,cy,15*scale,1.05*scale,0,math.tau,rim)
+        for dx,dy in ((0,-1),(1,0),(0,1),(-1,0)):
+            self.line(cx+12*scale*dx,cy+12*scale*dy,
+                      cx+14*scale*dx,cy+14*scale*dy,rim)
+
+        dx, dy = self.center_bearing
+        length = math.hypot(dx,dy)
+        if length > 1e-6:
+            dx,dy = scale*dx/length,scale*dy/length
+            tip,tail = (cx+10*dx,cy+10*dy),(cx-8*dx,cy-8*dy)
+            left,right = (cx+3*dy,cy-3*dx),(cx-3*dy,cy+3*dx)
+            points = (tip,left,right,tail,right,left)
+            raw = b''.join(VERTEX.pack(*point,*dim(ui.FOCUS if i < 3 else ui.RULE),255,0.,0.)
+                           for i,point in enumerate(points))
+            vertices = ctypes.create_string_buffer(raw)
+            assert p.SDL_RenderGeometry(p.renderer,None,ctypes.cast(vertices,ctypes.POINTER(p.SDL_Vertex)),6,None,0)==0
+        else:
+            self.rectangle(cx-2*scale,cy-2*scale,4*scale,4*scale,dim(ui.FOCUS))
+        self.text('중앙',cx-21*scale,cy,ui.TEXT,size='interact_font',right=True,native_scale=scale/3)
+
     def hud(self, game, fps=0):
-        if game.state != 'puzzle' and not game.map_open:self.hud_phase(game)
+        if game.state != 'puzzle' and not self.map_visible:self.hud_phase(game)
         warning = game.phase_warning or game.state == 'shifting'
         choice = game.shortcut_choice
         statuses = []
@@ -1274,9 +1407,9 @@ class View:
         entry_art = (self.entrance_frame('slab',not reverse or puzzle.completed,'east')
                      if self.course_entrances else ('shortcuts','trap_entry_east'))
         exit_art = (self.entrance_frame('slab',reverse or puzzle.completed,'west')
-                    if self.course_entrances else ('shortcuts','trap_arrival_west'))
-        scene = [(ENTRY_PLANE+1.5,self.atlas,(*self.world(ENTRY_PLANE,1.5),*entry_art,(172,180,151))),
-                 (EXIT_PLANE+2.5,self.atlas,(*self.world(EXIT_PLANE,2.5),*exit_art,(160,197,166))),
+                    if self.course_entrances else ('shortcuts','trap_arrival_east'))
+        scene = [(ENTRY_PLANE+1.5,self.room_portal,(*self.world(ENTRY_PLANE,1.5),*entry_art,(172,180,151))),
+                 (EXIT_PLANE+2.5,self.room_portal,(*self.world(EXIT_PLANE,2.5),*exit_art,(160,197,166))),
                  (game.player.x+game.player.y,self.player,(*self.world(game.player.x,game.player.y),game))]
         for _,draw,args in sorted(scene,key=lambda item:item[0]):draw(*args)
         if game.path_intro_open:return
@@ -1398,6 +1531,24 @@ class View:
     def draw(self, game, fps=0):
         p.canvas_width,p.canvas_height=LW,LH
         self.phase_rect = None
+        self.center_bearing = None
+        book = self.presentation.data['map']
+        map_elapsed = ((game.ui_time-game.map_opened_at)*1000
+                       if game.map_open and game.map_opened_at is not None else None)
+        self.map_visible = game.map_open and (map_elapsed is None or map_elapsed >= book['open_ms'])
+        tool = None
+        if game.state == 'explore':
+            if game.map_open:
+                tool = 'map'
+            else:
+                ex, ey = game.exit
+                self.center_bearing = project(ex+.5-game.player.x,ey+.5-game.player.y)
+                if self.compass_held and game.player.state == 'idle':
+                    tool = 'compass'
+        if tool != self.tool_action or self.mode_game is not game:
+            self.tool_action, self.tool_started_at = tool, game.ui_time
+        if tool == 'map' and game.map_opened_at is not None:
+            self.tool_started_at = game.map_opened_at
         self.interaction_prompt = self.interaction_prompt_rect = None
         self.arrival_notice = None
         self.arrival_opacity = 1.
@@ -1421,11 +1572,11 @@ class View:
             self.hud_boulder(game) if game.trap_kind == 'boulder' else self.hud_trap(game)
         else:
             self.hud(game,fps)
-        if game.map_open and game.state=='explore':
+        if self.map_visible and game.state=='explore':
             self.map_overlay(game)
         if game.state == 'puzzle':
             self.shortcut_overlay(game) if game.puzzle_tab == 'choice' else self.puzzle_overlay(game)
-        if game.state == 'puzzle' or game.map_open:self.hud_phase(game)
+        if game.state == 'puzzle' or self.map_visible:self.hud_phase(game)
         if game.state == 'path_room' and game.path_intro_open:self.path_intro()
         if game.state in ('clear','failed'):self.result_overlay(game)
         # 탐색↔변형에는 전체 암전을 넣지 않아 벽 연출과 고정 HUD가 보이게 한다.
@@ -1441,12 +1592,17 @@ class View:
         fade=max(0,1-(game.ui_time-self.mode_changed)/.28)
         if fade:
             self.rectangle(0,0,LW,LH,(0,0,0,round(255*fade*self.mode_fade_strength)))
+        map_fade = 0.
+        if map_elapsed is not None and game.state == 'explore':
+            map_fade = max(0.,1-abs(map_elapsed-book['open_ms'])/book['fade_ms'])
+            if map_fade:
+                self.rectangle(0,0,LW,LH,(0,0,0,round(255*map_fade)))
         if native_trap:
             p.SDL_SetRenderTarget(p.renderer, self.display)
             p.SDL_RenderCopy(p.renderer, self.logical, None, None)
         # The dial is composited at native output resolution. Match the black
         # modal/fade cover already applied to the scene, without rescaling UI.
-        self.phase_light = 1-fade*self.mode_fade_strength
+        self.phase_light = (1-fade*self.mode_fade_strength)*(1-map_fade)
         if game.state == 'path_room' and game.path_intro_open:
             self.phase_light *= (255-160)/255
         if game.state in ('clear','failed'):
@@ -1458,6 +1614,7 @@ class View:
         if viewport[2] and viewport[3]:
             p.SDL_RenderCopy(p.renderer,self.display if native_trap else self.logical,None,p.SDL_Rect(*viewport))
             self.draw_phase(viewport)
+            self.draw_center_compass(viewport)
             self.draw_interaction_prompt(viewport)
             self.draw_arrival_notice(viewport)
 
@@ -1474,6 +1631,7 @@ class View:
             if not self.native_trap:
                 p.SDL_RenderCopy(p.renderer,self.logical,None,None)
             self.draw_phase((0,0,LW*SCALE,LH*SCALE))
+            self.draw_center_compass((0,0,LW*SCALE,LH*SCALE))
             self.draw_interaction_prompt((0,0,LW*SCALE,LH*SCALE))
             self.draw_arrival_notice((0,0,LW*SCALE,LH*SCALE))
             self.display_ready = True

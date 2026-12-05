@@ -205,6 +205,7 @@ def check_clip_metadata():
     # player_frame은 SDL 리소스를 사용하지 않아 플레이 창 없이 실제 선택 함수를 검사한다.
     view = View.__new__(View)
     view.player_catalog, view.facing = {'clips': clips}, DIAGONAL_FACINGS
+    view.tool_action = None
     for running in (False, True):
         state = 'run' if running else 'walk'
         speed = RUN_SPEED if running else WALK_SPEED

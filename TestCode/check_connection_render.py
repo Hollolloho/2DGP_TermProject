@@ -257,7 +257,7 @@ def run(app):
             entry_art = (app.view.entrance_frame('slab',True,'east') if app.view.course_entrances
                          else ('shortcuts','trap_entry_east'))
             exit_art = (app.view.entrance_frame('slab',True,'west') if app.view.course_entrances
-                        else ('shortcuts','trap_arrival_west'))
+                        else ('shortcuts','trap_arrival_east'))
             assert any(c.args[:4]==(ex,ey,*entry_art) for c in atlas.call_args_list)
             assert any(c.args[:4]==(ox,oy,*exit_art) for c in atlas.call_args_list)
             assert any('맞은편 문까지' in t for t in labels(app))

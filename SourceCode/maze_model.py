@@ -386,12 +386,14 @@ class Game:
         self.attack_time = 10.0
         self.attack_facing = self.attack_clip = None
         self.attack_hits_ms = ()
+        self.player_hurt_at = None
         self.observed_by_phase = [set() for _ in PHASES]
         self.visited_by_phase = [set() for _ in PHASES]
         self.observed = self.observed_by_phase[self.phase]
         self.visited = self.visited_by_phase[self.phase]
         self.visible = set()
         self.map_open, self.reveal_all = False, False
+        self.map_opened_at = None
         self.banner, self.banner_until = '횃불에 접근해 F를 눌러 보세요', 5.0
         self.trap_kind = 'blade'
         self.boulder_room = None
@@ -1444,6 +1446,7 @@ class Game:
         if self.state == 'path_room':
             self.return_from_path()
         self.player.hp = max(0, self.player.hp-GUARD_DAMAGE)
+        self.player_hurt_at = self.time
         self.close_puzzle()
         self.map_open = False
         if self.player.hp == 0:

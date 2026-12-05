@@ -295,6 +295,7 @@ def check_course(app):
         for _ in range(20):step(app)
         picture(app,'07-D-arrival.png')
         press(app,p.SDLK_m)
+        for _ in range(10):step(app,.05)
         assert game.map_open and {'C','D'} <= set(map_badges(app))
         picture(app,'08-D-map.png')
         press(app,p.SDLK_ESCAPE)

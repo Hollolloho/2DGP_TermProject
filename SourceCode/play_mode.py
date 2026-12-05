@@ -21,7 +21,7 @@ class PlayMode:
         self.output = project / "output/topdown" if output is None else output
         self.output.mkdir(parents=True, exist_ok=True)
         self.presentation = Presentation(project)
-        self.view = View(project, course_entrances=self.test_course)
+        self.view = View(project, course_entrances=self.test_course, presentation=self.presentation)
         self.game = self.new_game()
         self.game.reveal_all = args.overview
         if args.trap_preview:
@@ -58,6 +58,7 @@ class PlayMode:
 
     def toggle_map(self):
         self.game.map_open = not self.game.map_open
+        self.game.map_opened_at = self.game.ui_time if self.game.map_open else None
         self.held.clear()
 
     def over_map_control(self, point):
@@ -307,6 +308,7 @@ class PlayMode:
     def render(self, dt):
         if self.presentation.refresh():
             self.audio.reload_settings()
+        self.view.compass_held = p.SDLK_c in self.held
         self.view.draw(self.game, 1 / max(.001, dt))
         p.SDL_RenderPresent(p.renderer)
 
