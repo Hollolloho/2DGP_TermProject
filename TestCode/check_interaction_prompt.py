@@ -132,7 +132,7 @@ def run(app):
 
 def check_compact_notices(app):
     import pico2d.pico2d as p
-    from SourceCode.maze_model import Game,WALK_SPEED,project,shortest_path,TRAP_ARRIVAL_SECONDS
+    from SourceCode.maze_model import Game,RUN_SPEED,project,shortest_path,TRAP_ARRIVAL_SECONDS
     from .check_boulder_render import picture,labels,press,keys
     from .trap_routes import walk_blade,walk_boulder
     p.SDL_SetWindowSize(p.window,1280,800)
@@ -146,8 +146,8 @@ def check_compact_notices(app):
     picture(app)
     key_for_delta={(-1,0):p.SDLK_w,(1,0):p.SDLK_s,(0,-1):p.SDLK_d,(0,1):p.SDLK_a}
     def step_cell(a,b):
-        keys(app,(key_for_delta[b[0]-a[0],b[1]-a[1]],))
-        for _ in range(24):app.update(math.hypot(*project(1,0))/WALK_SPEED/24)
+        keys(app,(p.SDLK_LSHIFT,key_for_delta[b[0]-a[0],b[1]-a[1]]))
+        for _ in range(24):app.update(math.hypot(*project(1,0))/RUN_SPEED/24)
         keys(app)
     route=shortest_path(g.grid,(math.floor(g.player.x),math.floor(g.player.y)),g.boulder_entry)
     for a,b in zip(route,route[1:]):

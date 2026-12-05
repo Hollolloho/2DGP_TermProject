@@ -9,10 +9,10 @@
 | 묶음 | 게임 파일 | 현재 연결 |
 | --- | --- | --- |
 | 쿼터뷰 지형 | `sprite/quarter/terrain_v1/terrain.png`, `catalog.json` | 일반 미로의 바닥 4종, 연결 벽 16종, 시야 페이드와 시간대별 벽 전환에 사용 |
-| 쿼터뷰 소품 | `sprite/quarter/props_v1/props.png`, `catalog.json` | 샘물 사용 전후, 좌우 벽 부착 횃불의 획득 전후, 중앙 로프 탈출구 표시 |
+| 쿼터뷰 소품 | `sprite/quarter/props_v1/props-brazier-v2.png`, `catalog.json` | 샘물 사용 전후, 좌우 벽걸이 화로의 횃불 획득 전후, 중앙 로프 탈출구 표시 |
 | 쿼터뷰 숏컷 | `sprite/quarter/shortcuts_v1/shortcuts.png`, `catalog.json` | 퍼즐의 닫힌/열린 문과 함정방 입출구 프레임 재사용. 정상 완주 A→B/C→D 연결 출구 이동, 취소·전환만 입구 복귀 |
 | 수호자 | `sprite/quarter/guardian_v1/guardian.png`, `catalog.json` | 추적과 공격 중에도 이동·공격 방향에 맞는 대기 자세 사용. 머리 위에 공격 예고와 HP 표시 |
-| 플레이어 | `sprite/quarter/player_explorer_attack_v2/explorer.png`, `explorer.json`, `moving-attack.png` | 8방향 대기·걷기·단검 2연타, 대각선 4방향 달리기, 이동 공격의 상·하체 합성 |
+| 플레이어 | `sprite/quarter/player_explorer_attack_v2/explorer.json`, `sprite/quarter/player_explorer_actions_v1/catalog.json` | 8방향 대기·걷기, 대각선 달리기, 남동 내려베기와 나머지 7방향 2연타, 지도·나침반 자세 |
 | 타이틀·HUD·방문 지도 | `sprite/ui/stone_maze/`의 배경·버튼·횃불·아이콘·지도 틀·석재 표면 | 중앙 탈출 로프, 게임 메뉴, 자원·시간·상호작용, 현재 시간대의 방문 기록 |
 | 마우스 미로 | `sprite/ui/stone_maze/puzzle-frame.png`, 공용 벽·바닥 재질 | 13×9 미로·경유지 1→2→3, 금빛 경로와 국소 문 미리보기. 완료 후 다음 시간대 예약 개방 |
 | 두 문양 석판 방 | 공용 석재·기존 문/바닥 프레임, 화면 코드 | 4×4 바닥·직선 3개/모퉁이 6개·두 문양. 드래그/R 회전 후 직접 걸어 반대편 통과하며 시간대 예약 없음 |
@@ -51,8 +51,8 @@
 ### 2. 소품
 
 - `fountain_full`, `fountain_empty`, `rope_exit`는 64×96, 지면 중심 pivot (32,80)을 사용한다. 샘물의 물과 빛으로 사용 가능·고갈을 구분하고, 중앙 탈출구는 위에서 내려온 줄과 지면의 빛으로 표시한다.
-- 벽 횃불은 `torch_wall_left_full`, `torch_wall_right_full`, `torch_wall_left_empty`, `torch_wall_right_empty`의 32×48 프레임을 사용한다. 좌측 pivot은 (19,31), 우측은 (13,31)이며 획득 전후에도 그대로다.
-- 불꽃은 획득 전 프레임의 `wick_anchor`에 따로 합성한다. 획득 뒤에는 빈 받침을 그리고 불꽃을 플레이어 가방의 장착점으로 옮긴다.
+- 벽걸이 화로는 `torch_wall_left_full`, `torch_wall_right_full`, `torch_wall_left_empty`, `torch_wall_right_empty`의 32×48 프레임을 쓴다. 벽 장착점은 좌측 (26,23), 우측 (6,23)이며 획득 전후에 같다.
+- 획득 전에는 숯 위치인 `wick_anchor`에 불꽃을 합성한다. 획득 뒤에는 식은 화로를 그리고 불꽃을 플레이어 가방의 장착점으로 옮긴다.
 
 ### 3. 숏컷
 
@@ -78,7 +78,7 @@
 
 ## 플레이어와 재사용 에셋
 
-- 현재 플레이어 파일의 달리기 클립은 대각선 4방향이다. 화면 상하좌우로 달릴 때는 가까운 대각선 클립을 사용한다. 피격 프레임은 시트에 들어 있으며 전용 피격 재생은 후속 작업이다. 레이어·검격·Spine 편집 자료는 [단검 애니메이션 인계서](../sprite/quarter/player_explorer_attack_v2/HANDOFF.md)를 참고한다.
+- 일반 달리기는 기본 대각선 클립을 사용한다. `player_explorer_actions_v1/run`에는 본편 걷기를 바탕으로 제작한 8방향 × 8프레임 달리기 시안을 보관한다. 발 기준점은 걷기와 같은 (32,54)이며 발소리는 0·4번 착지에서 난다. 이동 중 공격은 전용 하체 레이어를 쓴다. 레이어·검격·Spine 편집 자료는 [단검 애니메이션 인계서](../sprite/quarter/player_explorer_attack_v2/HANDOFF.md)를 참고한다.
 - `sprite/quarter/player_explorer_v1`은 기존 플레이어 제작 자료로 보관한다. 게임은 `player_explorer_attack_v2` 시트를 읽는다.
 - `sprite/wall/materials/base_a.png`, `sprite/surfaces/materials/floor_flagstone.png`, `sprite/surfaces/materials/ceiling_damp.png`는 1인칭 벽·바닥·천장 재질이다. 벽과 바닥은 마우스 미로 타일에도 사용한다.
 - `sprite/traps/iron_blade.png`: 칼날.

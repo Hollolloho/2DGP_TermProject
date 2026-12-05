@@ -1,4 +1,6 @@
 {
+  "background": "title-background-brazier.png",
+  "show_flame": false,
   "image": "title-flame.png",
   "cell": [
     64,
@@ -12,8 +14,8 @@
     80
   ],
   "world_pivot": [
-    1169,
-    258
+    1162,
+    302
   ],
   "light_levels": [
     0.89,

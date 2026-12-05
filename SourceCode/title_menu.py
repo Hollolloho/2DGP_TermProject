@@ -1,5 +1,6 @@
 """게임 시작 전 타이틀과 조작법 화면."""
 import ctypes
+import json
 from .window_input import disable_text_input
 from .frame_timing import FramePacer
 from . import ui_theme as theme
@@ -21,6 +22,7 @@ CONTROLS = (
     ('좌클릭 드래그', '누른 채 움직여 마우스 미로 풀기'),
     ('F', '상호작용'),
     ('M / 지도 클릭', '방문 지도 열기·닫기'),
+    ('C 길게', '정지 중 나침반 들기'),
     ('Esc', '지도·퍼즐 닫기 / 함정방 복귀 / 탐색 종료'),
     ('R', '새 회차 시작'),
 )
@@ -48,11 +50,12 @@ def show_title_menu(project):
 
 
 def title_menu(art):
-    background = p.load_image(str(art/'title-background.png'))
+    scene = json.loads((art/'title-flame.json').read_text(encoding='utf-8'))
+    background = p.load_image(str(art/scene['background']))
     plate = p.load_image(str(art/'title-button.png'))
     icons = p.load_image(str(art/'icons.png'))
     help_panel = p.load_image(str(art/'puzzle-frame.png'))
-    torch = TitleTorch(art)
+    torch = TitleTorch(art, scene)
     for image in (plate, icons, help_panel, background):
         p.SDL_SetTextureBlendMode(image.texture, p.SDL_BLENDMODE_BLEND)
         p.SDL_SetTextureScaleMode(image.texture, p.SDL_ScaleModeLinear)

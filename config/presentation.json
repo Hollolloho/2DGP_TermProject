@@ -1,0 +1,47 @@
+{
+  "audio": {
+    "footsteps": {
+      "files": [
+        "sound/week5/footstep_concrete_000.ogg",
+        "sound/week5/footstep_concrete_001.ogg",
+        "sound/week5/footstep_concrete_003.ogg"
+      ],
+      "volume": 22,
+      "corridor_stride_m": 0.62,
+      "path_walk_min_interval_ms": 360
+    },
+    "cues": {
+      "step": { "file": "sound/stone_step.wav", "volume": 28 },
+      "blade": { "file": "sound/blade_pass.wav", "volume": 20 },
+      "confirm": { "file": "sound/week5/confirm.wav", "volume": 48 },
+      "opened": { "file": "sound/week5/gate_open.wav", "volume": 30 },
+      "escape": { "file": "sound/week5/escape.wav", "volume": 34 }
+    }
+  },
+  "movement": {
+    "walk_tiles_per_second": 1.0,
+    "run_tiles_per_second": 2.4
+  },
+  "wall_brazier": {
+    "flame_scale": 0.19,
+    "wall_tint_gain": [1.12, 0.98, 0.83]
+  },
+  "map": {
+    "open_ms": 340,
+    "fade_ms": 85
+  },
+  "doors": {
+    "gate_scale": 0.62,
+    "slab_portal_scale": 0.64,
+    "course_facing": { "north": "west", "west": "north" },
+    "maze_aperture": [47, 81, 42, 60, 82, 99],
+    "route_aperture": [50, 78, 46, 60, 82, 95]
+  },
+  "occlusion": {
+    "guardian_alpha": 194,
+    "player_alpha": 176,
+    "book_player_alpha": 238,
+    "wall_footprint_px": [34, 48],
+    "gate_footprint_px": [32, 72]
+  }
+}

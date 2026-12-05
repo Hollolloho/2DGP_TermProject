@@ -1,9 +1,10 @@
 """전체 폭 미로와 고정 HUD의 표시·상호작용·방문 지도 검사."""
+from math import hypot
 from unittest.mock import patch
 
 import pico2d.pico2d as p
 from SourceCode.maze_model import Game
-from SourceCode.game_view import MAP_RECT, PHASE_HUD_RECT, VITALS_HUD_RECT
+from SourceCode.game_view import CENTER_COMPASS, MAP_RECT, PHASE_HUD_RECT, VITALS_HUD_RECT
 from SourceCode import ui_theme as ui
 from .check_boulder_render import press, step, labels, pixels
 
@@ -24,6 +25,7 @@ def run(app):
         assert not any(call.args[0][0] < 153 and call.args[0][1] >= 318 for call in panel.call_args_list)
         assert '낮 · 60초' not in texts and ' 73' in texts and ' 42' in texts
         assert texts.count('횃불 획득') == 1
+        assert texts.count('중앙') == 1
         assert not any(any(old in text for old in ('FPS','WASD','두 키 조합','F  상호작용','미궁 탐색')) for text in texts)
         for name,hp,stamina in (('full',100,100.),('partial',73,42.),('empty',0,0.)):
             game.player.hp,game.player.stamina = hp,stamina
@@ -54,15 +56,29 @@ def run(app):
         a,b = view.world(0,0),view.world(1,0)
         assert (b[0]-a[0],b[1]-a[1]) == (32,16)
         view.capture(app.output/'hud/01-explore.png')
+        check_compass(app)
+        hurt = Game(117,player_clips=view.player_catalog['clips'])
+        hurt_clip = view.player_catalog['clips'][hurt.locomotion_clip_name('hurt')]
+        hurt.take_guard_hit()
+        assert view.player_pose(hurt) == (hurt_clip,0)
+        hurt.time = .151
+        assert view.player_pose(hurt) == (hurt_clip,2)
+        hurt.time = .4
+        assert view.player_pose(hurt) == view.locomotion_pose(hurt,'idle')
         game.player.x,game.player.y = 9.5,4.9
         game.update_visibility()
         labels(app)
         assert view.interaction_prompt is None, 'F prompt outside interaction range'
         press(app,p.SDLK_m)
         before = game.time
-        step(app)
+        assert '방문 지도' not in labels(app) and view.tool_action == 'map'
+        if 'map-ne' in view.player_catalog['clips']:
+            assert view.player_pose(game) == view.tool_pose(game,'map')
+        for _ in range(10):
+            step(app,.05)
         assert game.map_open and game.time > before
-        view.draw(game)
+        texts = labels(app)
+        assert '방문 지도' in texts and '중앙' not in texts
         view.capture(app.output/'hud/02-map.png')
         press(app,p.SDLK_ESCAPE)
         assert not game.map_open and app.running
@@ -102,3 +118,23 @@ def run(app):
         app.game = original
         app.release_input()
         view.draw(original)
+
+
+def check_compass(app):
+    game, view = app.game, app.view
+    player = game.player
+    start = player.x,player.y
+    ex,ey = game.exit
+    cx,cy = CENTER_COMPASS
+    try:
+        for dx,dy in ((1,1),(1,0),(1,-1),(0,-1),(-1,-1),(-1,0),(-1,1),(0,1),(0,0)):
+            player.x,player.y = ex+.5-dx,ey+.5-dy
+            view.draw(game)
+            frame = pixels(app)
+            sx,sy = 32*(dx-dy),16*(dx+dy)
+            length = hypot(sx,sy) or 1.
+            x,y = round(2*(cx+6*sx/length)),round(2*(cy+6*sy/length))
+            offset = 4*(1280*y+x)
+            assert tuple(frame[offset:offset+3]) == ui.FOCUS, (dx,dy)
+    finally:
+        player.x,player.y = start

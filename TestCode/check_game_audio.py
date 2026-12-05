@@ -1,5 +1,6 @@
 """방 종류 전환·발걸음·칼날 근접음과 공통 시간대 예고음의 재생 호출 검사."""
 from pathlib import Path
+import math
 from unittest.mock import patch
 
 import pico2d.pico2d as p
@@ -102,6 +103,86 @@ def run():
     audio.update(fresh)
     assert audio.step is audio.blade is None
     print('PASS: repeated warnings, shifting sound, new game, normal A entry and muted audio preserve event boundaries.')
+
+    with patch.object(p,'audio_on',False):
+        audio = Audio(Path(__file__).resolve().parents[1])
+    audio.step, audio.confirm, audio.opened, audio.escape = (SoundCount() for _ in range(4))
+    g = Game(117,test_course=True)
+    audio.update(g)
+    clip = {'cycle_distance_px':32,'frames':[None]*16,
+            'step_events':[{'frame':6},{'frame':14}], 'phase_offset_frames':1}
+    g.player_clips['walk-se'] = clip
+    g.animate_movement(9.99/math.hypot(32,16),0)
+    audio.update(g)
+    assert audio.step.calls == 0
+    g.animate_movement(.02/math.hypot(32,16),0)
+    for _ in range(3):audio.update(g)
+    assert audio.step.calls == 1
+    g.player.x += .1  # Position changes/landings are not footsteps.
+    audio.update(g)
+    assert audio.step.calls == 1
+    half_cycle = 16/math.hypot(32,16)
+    g.time += .25
+    g.animate_movement(half_cycle,0)
+    audio.update(g)
+    assert g.player.foot_contacts == 2 and audio.step.calls == 2
+    g.time += .25
+    audio.update(g)
+    assert audio.step.calls == 2, 'a planted foot must not replay'
+    g.animate_movement(half_cycle,0)
+    audio.update(g)
+    assert g.player.foot_contacts == 3 and audio.step.calls == 3
+    contacts = g.player.foot_contacts
+    g.time += .1
+    g.animate_movement(24/math.hypot(32,16),0,running=True)
+    audio.update(g)
+    assert g.player.foot_contacts > contacts and audio.step.calls == 4
+    g.puzzle_reserved_phase = g.next_phase
+    for _ in range(3):audio.update(g)
+    assert audio.confirm.calls == 1 and audio.opened.calls == 0
+    g.puzzle_open,g.puzzle_reserved_phase = True,None
+    for _ in range(3):audio.update(g)
+    assert audio.opened.calls == 1
+    assert g.shortcut_choice.select(0)
+    audio.update(g)
+    assert audio.confirm.calls == 1, 'preview must stay silent'
+    assert g.shortcut_choice.confirm(g.next_phase)
+    for _ in range(3):audio.update(g)
+    assert audio.confirm.calls == 2
+    g.shortcut_choice.apply_phase(g.next_phase)
+    for _ in range(3):audio.update(g)
+    assert audio.opened.calls == 2
+    with patch.object(g.connection,'completed',True):
+        for _ in range(3):audio.update(g)
+        assert audio.opened.calls == 3
+    audio.update(g)
+    assert audio.opened.calls == 3, 'slab disconnect does not replay success'
+    g.state = 'clear'
+    for _ in range(3):audio.update(g)
+    assert audio.escape.calls == 1
+    g.state = 'failed'
+    audio.update(g)
+    assert audio.escape.calls == 1
+    fresh = Game(117,test_course=True)
+    audio.update(fresh)
+    fresh.player.x,fresh.player.y = fresh.boulder_entry[0]+.5,fresh.boulder_entry[1]+.5
+    fresh.interact()
+    audio.update(fresh)
+    fresh.boulder_room.stride = .63
+    for _ in range(3):audio.update(fresh)
+    assert audio.step.calls == 5
+    assert audio.confirm.calls == 2 and audio.opened.calls == 3 and audio.escape.calls == 1
+    audio.roll_channel = 3
+    with (patch.object(p,'Mix_HaltChannel') as halt,patch.object(p,'Mix_Volume') as volume,
+          patch.object(p,'Mix_SetPanning') as pan):
+        audio.stop_rolling()
+        audio.stop_rolling()
+        halt.assert_called_once_with(3)
+        volume.assert_called_once_with(3,128)
+        pan.assert_called_once_with(3,255,255)
+    audio.close()
+    assert audio.confirm is audio.opened is audio.escape is None
+    print('PASS: walking and sprint preserve authored contact cues; confirmation/opening/escape once, preview/failure/restart silence; owned rolling channel reset on release.')
 
 
 if __name__ == '__main__':

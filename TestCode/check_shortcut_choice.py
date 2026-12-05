@@ -1,7 +1,7 @@
 """경로 선택의 임시 선택·확정·예약 경계. SDL 없이 실행한다."""
 from SourceCode.shortcut_choice import ShortcutChoice
 from SourceCode.shortcut_choice import CHOICE_START, CHOICE_GOAL
-from SourceCode.maze_model import Game, distances, shortest_path, GUARD_NOTICE_RADIUS, PHASE_SECONDS
+from SourceCode.maze_model import Game, distances, shortest_path, GUARD_NOTICE_RADIUS, PHASE_SECONDS, WALK_TILES_PER_SECOND
 from SourceCode.mouse_maze import START_CELL,cell_center
 from .checks_phase_changes import finish_shift
 from .check_waypoint_maze import SOLUTION_CORNERS
@@ -122,7 +122,7 @@ def walk_cells(game, route):
             if max(abs(dx),abs(dy)) < 1e-6:break
             if abs(dx) > 1e-6:axis,distance = (1 if dx > 0 else -1,0),abs(dx)
             else:axis,distance = (0,1 if dy > 0 else -1),abs(dy)
-            game.update(min(.02,distance/2.5),*axis)
+            game.update(min(.02,distance/WALK_TILES_PER_SECOND),*axis)
             assert game.state == 'explore'
         else:raise AssertionError(('blocked walk',cell,game.player.x,game.player.y))
         assert game.can_stand(game.player.x,game.player.y)

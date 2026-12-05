@@ -1,5 +1,5 @@
 {
-  "image": "props.png",
+  "image": "props-brazier-v2.png",
   "frames": {
     "fountain_full": {
       "rect": [
@@ -45,12 +45,12 @@
         48
       ],
       "pivot": [
-        19,
-        31
+        26,
+        23
       ],
       "wick_anchor": [
         12,
-        14
+        22
       ]
     },
     "torch_wall_right_full": {
@@ -61,12 +61,12 @@
         48
       ],
       "pivot": [
-        13,
-        31
+        6,
+        23
       ],
       "wick_anchor": [
         20,
-        14
+        22
       ]
     },
     "torch_wall_left_empty": {
@@ -77,8 +77,8 @@
         48
       ],
       "pivot": [
-        19,
-        31
+        26,
+        23
       ]
     },
     "torch_wall_right_empty": {
@@ -89,8 +89,8 @@
         48
       ],
       "pivot": [
-        13,
-        31
+        6,
+        23
       ]
     }
   }

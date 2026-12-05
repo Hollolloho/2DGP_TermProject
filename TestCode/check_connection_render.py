@@ -3,7 +3,7 @@ from math import ceil
 import ctypes
 from unittest.mock import patch
 import pico2d.pico2d as p
-from SourceCode.maze_model import Game, PHASE_SECONDS
+from SourceCode.maze_model import Game, PHASE_SECONDS, WALK_TILES_PER_SECOND
 from SourceCode.puzzle_layout import room_screen, connection_center
 from SourceCode.world_path_room import LOOSE_POSITIONS
 from SourceCode.path_connection import E,W,RUNES
@@ -104,7 +104,7 @@ def run(app):
         picture(app);tick(20)
         press(app,p.SDLK_f)
         assert game.player.torch and game.state == 'explore'
-        keys(app,(p.SDLK_w,));tick(20);keys(app)
+        keys(app,(p.SDLK_w,));advance(1/WALK_TILES_PER_SECOND);keys(app)
         assert abs(game.player.x-9.5) < 1e-6 and abs(game.player.y-1.5) < 1e-6
         assert '입장' in labels(app)
         return game
@@ -257,7 +257,7 @@ def run(app):
             entry_art = (app.view.entrance_frame('slab',True,'east') if app.view.course_entrances
                          else ('shortcuts','trap_entry_east'))
             exit_art = (app.view.entrance_frame('slab',True,'west') if app.view.course_entrances
-                        else ('shortcuts','trap_arrival_west'))
+                        else ('shortcuts','trap_arrival_east'))
             assert any(c.args[:4]==(ex,ey,*entry_art) for c in atlas.call_args_list)
             assert any(c.args[:4]==(ox,oy,*exit_art) for c in atlas.call_args_list)
             assert any('맞은편 문까지' in t for t in labels(app))

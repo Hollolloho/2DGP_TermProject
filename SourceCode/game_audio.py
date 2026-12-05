@@ -8,6 +8,7 @@ import random
 import wave
 import pico2d.pico2d as p
 from .first_person import view_axes
+from .presentation import Presentation
 
 
 def rolling_sound():
@@ -37,26 +38,92 @@ def rolling_sound():
 
 
 class Audio:
-    def __init__(self,root):
+    def __init__(self,root, *, presentation=None):
+        self.root = Path(root)
+        self.presentation = Presentation(root) if presentation is None else presentation
+        self.footstep_samples = ()
+        self.sample_paths = ()
+        self.cue_paths = {}
+        foot = self.presentation.data['audio']['footsteps']
+        self.corridor_stride = foot['corridor_stride_m']
+        self.path_step_interval = foot['path_walk_min_interval_ms']/1000
+        self.footstep_sample = 0
         self.step=self.blade=None
         self.previous_mode=None
         self.step_index=-1
         self.whoosh_index=-1
         self.game = None
         self.warning_played = False
+        self.walk_step_index = -1
+        self.last_path_step_at = -math.inf
+        self.feedback_state = None
+        self.confirm = self.opened = self.escape = None
         self.roll = None
         self.roll_channel = -1
         if p.audio_on:
-            self.step=p.load_wav(str(Path(root)/'sound/stone_step.wav'))
-            self.blade=p.load_wav(str(Path(root)/'sound/blade_pass.wav'))
-            self.step.set_volume(28)
-            self.blade.set_volume(20)
             self.roll = rolling_sound()
+            self.reload_settings()
+
+    def reload_settings(self):
+        audio = self.presentation.data['audio']
+        foot = audio['footsteps']
+        old_stride = self.corridor_stride
+        self.corridor_stride = foot['corridor_stride_m']
+        self.path_step_interval = foot['path_walk_min_interval_ms']/1000
+        if old_stride != self.corridor_stride and self.game is not None:
+            if self.previous_mode == ('trap','blade'):
+                self.step_index = int(self.game.trap_stride/self.corridor_stride)
+            elif self.previous_mode == ('trap','boulder') and self.game.boulder_room is not None:
+                self.walk_step_index = int(self.game.boulder_room.stride/self.corridor_stride)
+        if not p.audio_on:
+            return
+        paths = tuple(foot['files'])
+        try:
+            if paths != self.sample_paths:
+                self.footstep_samples = tuple(p.load_wav(str(self.root/file)) for file in paths)
+                self.sample_paths, self.footstep_sample = paths, 0
+        except OSError:
+            # A path can exist but point to audio the mixer cannot decode.
+            pass
+        for sample in self.footstep_samples:
+            sample.set_volume(foot['volume'])
+        for name, cue in audio['cues'].items():
+            path = cue['file']
+            if path != self.cue_paths.get(name):
+                try:
+                    setattr(self,name,p.load_wav(str(self.root/path)))
+                    self.cue_paths[name] = path
+                except OSError:
+                    pass
+            if sample := getattr(self,name):
+                sample.set_volume(cue['volume'])
 
     def stop_rolling(self):
         if self.roll_channel >= 0:
             p.Mix_HaltChannel(self.roll_channel)
+            # Restore the reusable channel's gain and centering for one-shots.
+            p.Mix_Volume(self.roll_channel,128)
+            p.Mix_SetPanning(self.roll_channel,255,255)
             self.roll_channel = -1
+
+    def update_feedback(self, game):
+        choice = game.shortcut_choice
+        state = (game.puzzle_reserved_phase,choice.selected,game.puzzle_open,
+                 choice.opened,game.connection.completed,game.state)
+        before = self.feedback_state
+        self.feedback_state = state
+        if before is None:
+            return
+        sound = None
+        if state[5] == 'clear' and before[5] != 'clear':
+            sound = self.escape
+        elif any(now and not old for now,old in zip(state[2:5],before[2:5])):
+            sound = self.opened
+        elif ((state[0] is not None and before[0] is None)
+              or (state[1] is not None and before[1] is None)):
+            sound = self.confirm
+        if sound:
+            sound.play()
 
     def update_rolling(self, game, kind):
         if kind != 'boulder' or game.boulder_room is None or self.roll is None:
@@ -75,18 +142,27 @@ class Audio:
             p.Mix_SetPanning(self.roll_channel, round(255*(1-max(0., pan))),
                              round(255*(1+min(0., pan))))
 
+    def play_footstep(self):
+        if self.footstep_samples:
+            self.footstep_samples[self.footstep_sample].play()
+            self.footstep_sample = (self.footstep_sample+1) % len(self.footstep_samples)
+        elif self.step:
+            self.step.play()
+
     def update(self,game):
         if self.game is not game:
             self.stop_rolling()
             self.game = game
             self.previous_mode = None
             self.warning_played = False
+            self.feedback_state = None
         kind = game.trap_kind if game.state == 'trap' else None
         mode = game.state, kind
         changed = self.previous_mode != mode
         if changed:
-            self.step_index = int(game.trap_stride/.62) if kind == 'blade' else -1
+            self.step_index = int(game.trap_stride/self.corridor_stride) if kind == 'blade' else -1
             self.whoosh_index = -1
+            self.last_path_step_at = -math.inf
         if not game.phase_warning:
             self.warning_played = False
         if game.phase_warning and not self.warning_played:
@@ -97,12 +173,25 @@ class Audio:
         if game.state == 'shifting' and changed and self.step:
             self.step.play()
         self.previous_mode = mode
+        self.update_feedback(game)
         self.update_rolling(game, kind)
+        index = -1
+        in_path_room = game.state == 'path_room'
+        if game.state == 'explore' or in_path_room:
+            index = game.player.foot_contacts
+        elif kind == 'boulder' and game.boulder_room is not None:
+            index = int(game.boulder_room.stride/self.corridor_stride)
+        if not changed and index > self.walk_step_index and (
+                not in_path_room or game.time-self.last_path_step_at >= self.path_step_interval):
+            self.play_footstep()
+            if in_path_room:
+                self.last_path_step_at = game.time
+        self.walk_step_index = index
         if kind != 'blade':
             return
-        index=int(game.trap_stride/.62)
-        if index!=self.step_index and self.step:
-            self.step.play()
+        index=int(game.trap_stride/self.corridor_stride)
+        if index > self.step_index:
+            self.play_footstep()
         self.step_index=index
         from .maze_model import TRAP_PLANES,TRAP_LENGTH
         near=[i for i,z in enumerate(TRAP_PLANES) if abs(z-game.trap_progress)*TRAP_LENGTH<.8]
@@ -114,3 +203,5 @@ class Audio:
         self.stop_rolling()
         self.roll = None
         self.step=self.blade=None
+        self.footstep_samples = ()
+        self.confirm=self.opened=self.escape=None

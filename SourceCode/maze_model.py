@@ -1,7 +1,9 @@
 """Grid rules for the hybrid-view prototype; independent of drawing and SDL."""
 from collections import deque
 from dataclasses import dataclass
+import json
 import math
+from pathlib import Path
 import random
 from transitions import Machine
 from . import demo_course
@@ -17,9 +19,15 @@ HALF_TILE_W, HALF_TILE_H = 32, 16
 # 걷기 2프레임에 약 5~7px, 달리기 2프레임에 약 8~10px의 후방 이동을 기준으로 한다.
 # 발 식별·접지 메타데이터가 없어 완전한 발 고정값은 아니다.
 WALK_CYCLE_PX, RUN_CYCLE_PX = 24., 40.
-# 기존 대각선 통로의 이동 속도를 복구한다. 보행 주기는 각 클립의 보폭 메타로 조절한다.
-WALK_SPEED = 2.5 * math.hypot(HALF_TILE_W, HALF_TILE_H)
-RUN_SPEED = 4.1 * math.hypot(HALF_TILE_W, HALF_TILE_H)
+_PRESENTATION_PATH = Path(__file__).resolve().parents[1]/'config/presentation.json'
+_MOVEMENT = json.loads(_PRESENTATION_PATH.read_text(encoding='utf-8'))['movement']
+WALK_TILES_PER_SECOND = _MOVEMENT['walk_tiles_per_second']
+RUN_TILES_PER_SECOND = _MOVEMENT['run_tiles_per_second']
+PATH_TILES_PER_SECOND = 2.5
+TILE_DISTANCE_PX = math.hypot(HALF_TILE_W, HALF_TILE_H)
+WALK_SPEED = WALK_TILES_PER_SECOND * TILE_DISTANCE_PX
+PATH_WALK_SPEED = PATH_TILES_PER_SECOND * TILE_DISTANCE_PX
+RUN_SPEED = RUN_TILES_PER_SECOND * TILE_DISTANCE_PX
 PLAYER_HALF_SIZE = .21  # 미로 충돌 상자의 반폭(격자 단위). 함정방 반지름과 별개다.
 MOVE_EPSILON = 1e-7  # 벽 면과 겹치지 않도록 남기는 격자 단위의 미세한 간격.
 CORNER_ASSIST_LIMIT = .125  # 열린 통로 입구에서만 허용하는 최대 옆 보정량.
@@ -267,11 +275,13 @@ class Player:
     torch: bool = False
     gait_distance: float = 0.  # 충돌 처리 후 실제 걸은 논리 지면 거리. 순간이동은 제외한다.
     gait_phase: float = 0.  # 걷기·달리기·방향이 바뀌어도 유지하는 0~1 주기 위치.
+    foot_contacts: int = 0
     screen_facing: str = ''  # 실제 지면 이동으로 정한 8방향. 멈춘 뒤에도 유지한다.
 
 
 class Game:
-    def __init__(self, seed=117, run_number=0, player_clips=None, *, test_course=False):
+    def __init__(self, seed=117, run_number=0, player_clips=None, *, test_course=False, presentation=None):
+        self.presentation = presentation
         self.test_course = test_course
         if test_course:
             seed, run_number = demo_course.SEED, 0
@@ -376,12 +386,14 @@ class Game:
         self.attack_time = 10.0
         self.attack_facing = self.attack_clip = None
         self.attack_hits_ms = ()
+        self.player_hurt_at = None
         self.observed_by_phase = [set() for _ in PHASES]
         self.visited_by_phase = [set() for _ in PHASES]
         self.observed = self.observed_by_phase[self.phase]
         self.visited = self.visited_by_phase[self.phase]
         self.visible = set()
         self.map_open, self.reveal_all = False, False
+        self.map_opened_at = None
         self.banner, self.banner_until = '횃불에 접근해 F를 눌러 보세요', 5.0
         self.trap_kind = 'blade'
         self.boulder_room = None
@@ -784,6 +796,18 @@ class Game:
         name = state+'-'+self.player.screen_facing
         return name if name in self.player_clips else state+'-'+DIAGONAL_FACINGS[self.player.direction]
 
+    @property
+    def walk_speed(self):
+        if self.presentation is None:
+            return WALK_SPEED
+        return self.presentation.data['movement']['walk_tiles_per_second']*TILE_DISTANCE_PX
+
+    @property
+    def run_speed(self):
+        if self.presentation is None:
+            return RUN_SPEED
+        return self.presentation.data['movement']['run_tiles_per_second']*TILE_DISTANCE_PX
+
     def animate_movement(self, vx, vy, running=False, sprint_cost=0., *, facing_delta=None):
         if vx or vy:
             heading_x, heading_y = facing_delta if facing_delta is not None else (vx, vy)
@@ -797,7 +821,8 @@ class Game:
                                          + ('e' if sx > 1e-8 else 'w' if sx < -1e-8 else ''))
             distance = math.hypot(*project(vx, vy))
             self.player.gait_distance += distance
-            clip = self.player_clips.get(self.locomotion_clip_name('run' if running else 'walk'), {})
+            name = self.locomotion_clip_name('run' if running else 'walk')
+            clip = self.player_clips.get(name, {})
             cycle = clip.get('cycle_distance_px', RUN_CYCLE_PX if running else WALK_CYCLE_PX)
             phase = self.player.gait_phase
             if self.player.state == 'idle' and (entries := clip.get('idle_entry_frames')):
@@ -807,7 +832,18 @@ class Game:
                 closest = min(candidates, key=lambda entry: abs((entry-phase+.5) % 1.-.5))
                 if abs((closest-phase+.5) % 1.-.5) > .5/count:
                     phase = closest
-            phase = (phase + distance/cycle) % 1.
+            advance = distance/cycle
+            if contacts := clip.get('step_events'):
+                count = len(clip['frames'])
+                offset = clip.get('phase_offset_frames', int(name == 'walk-nw'))
+                thresholds = [((event['frame']-offset) % count)/count for event in contacts]
+            else:
+                thresholds = (0., .5)
+            # Count crossings before wrapping so a missed render frame never loses a step.
+            self.player.foot_contacts += sum(
+                math.floor(phase+advance-contact+1e-10) - math.floor(phase-contact+1e-10)
+                for contact in thresholds)
+            phase = (phase + advance) % 1.
             # dt 분할에 따른 부동소수점 오차가 주기 경계의 프레임을 바꾸지 않게 한다.
             self.player.gait_phase = 0. if min(phase, 1.-phase) < 1e-10 else phase
             if running:
@@ -815,7 +851,7 @@ class Game:
                 self.player.sprint_now()
             else:
                 self.player.walk_now()
-        elif self.player.state in ('walk', 'sprint') or self.attack_time >= ATTACK_COOLDOWN:
+        elif self.player.state in ('walk', 'sprint') or self.attack_time >= self.attack_cooldown:
             self.player.rest()
 
     def solid(self, x, y, grid=None):
@@ -1110,7 +1146,7 @@ class Game:
         vx = vy = 0.
         magnitude = math.hypot(*project(dx,dy))
         if magnitude and not self.connection.dragging:
-            vx,vy = self.move_straight(dx/magnitude*dt*WALK_SPEED,dy/magnitude*dt*WALK_SPEED)
+            vx,vy = self.move_straight(dx/magnitude*dt*PATH_WALK_SPEED,dy/magnitude*dt*PATH_WALK_SPEED)
         self.animate_movement(vx,vy)
         end = room.endpoint(self.player.x,self.player.y)
         if end is not None:
@@ -1272,8 +1308,13 @@ class Game:
         self.trap_velocity = self.trap_side_velocity = 0.0
         self.update_visibility()
 
+    @property
+    def attack_cooldown(self):
+        clip = self.player_clips.get(self.attack_clip, {})
+        return max(ATTACK_COOLDOWN, sum(clip.get('durations_ms', ())) / 1000)
+
     def attack(self):
-        if self.state != 'explore' or self.map_open or self.attack_time < ATTACK_COOLDOWN:
+        if self.state != 'explore' or self.map_open or self.attack_time < self.attack_cooldown:
             return
         diagonal = DIAGONAL_FACINGS[self.player.direction]
         self.attack_facing = self.player.screen_facing or diagonal
@@ -1405,6 +1446,7 @@ class Game:
         if self.state == 'path_room':
             self.return_from_path()
         self.player.hp = max(0, self.player.hp-GUARD_DAMAGE)
+        self.player_hurt_at = self.time
         self.close_puzzle()
         self.map_open = False
         if self.player.hp == 0:
@@ -1499,7 +1541,7 @@ class Game:
         magnitude = math.hypot(*project(dx, dy))
         vx = vy = 0.
         if magnitude:
-            speed = RUN_SPEED if running else WALK_SPEED
+            speed = self.run_speed if running else self.walk_speed
             vx, vy = self.move_explorer(dx/magnitude*dt*speed, dy/magnitude*dt*speed)
         self.animate_movement(vx,vy,running,sprint_cost,facing_delta=(dx,dy))
         if self.attack_facing and not self.map_open:

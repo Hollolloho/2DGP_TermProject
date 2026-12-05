@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from SourceCode.maze_model import distances, shortest_path
+from SourceCode.maze_model import PATH_TILES_PER_SECOND, WALK_TILES_PER_SECOND, distances, shortest_path
 from SourceCode.world_path_room import TRAVERSE_CELLS, LOOSE_POSITIONS
 from SourceCode.puzzle_layout import room_screen, connection_center
 from SourceCode.mouse_maze import START_CELL, cell_center
@@ -57,10 +57,12 @@ def check_arch(app, p, torch):
     from .check_boulder_render import keys, press
     g, view = app.game, app.view
 
-    def walk(key, count):
+    def walk(key, distance):
         keys(app, (key,))
-        for _ in range(count):
-            app.update(1/60)
+        seconds = distance/WALK_TILES_PER_SECOND
+        steps = ceil(seconds*60)
+        for _ in range(steps):
+            app.update(seconds/steps)
             view.draw(g, 60)
         keys(app)
 
@@ -104,19 +106,19 @@ def check_arch(app, p, torch):
 
     if torch:
         press(app, p.SDLK_f)
-    walk(p.SDLK_s, 18)
+    walk(p.SDLK_s, .75)
     edge = coverage()
     assert edge[0] > 2000 and edge[0] == edge[1], ('first approach', edge)
     # Walk past A and come back so the surrounding walls are remembered.
-    walk(p.SDLK_s, 198)
-    walk(p.SDLK_w, 142)
+    walk(p.SDLK_s, 8.25)
+    walk(p.SDLK_w, 5.92)
     for _ in range(18):
         app.update(1/60)
         view.draw(g, 60)
     assert g.trap_cell in g.visible and (9, 0) in g.observed-g.visible
     remembered = coverage()
     assert remembered[0] == remembered[1], ('remembered wall cut the arch', remembered)
-    walk(p.SDLK_s, 46)
+    walk(p.SDLK_s, 1.92)
     rear = coverage(skip_foreground=True)
     foreground = coverage()
     assert (9, 0) in g.visible and rear[0] == rear[1], ('backing wall cut the arch', rear)
@@ -165,6 +167,7 @@ def play(app, p, fps, option, combat=False):
 
     def walk_point(x, y):
         state = g.state
+        speed = PATH_TILES_PER_SECOND if state == 'path_room' else WALK_TILES_PER_SECOND
         for _ in range(6*fps):
             dx, dy = x-g.player.x, y-g.player.y
             if g.state != state or max(abs(dx), abs(dy)) < 1e-6:
@@ -173,7 +176,7 @@ def play(app, p, fps, option, combat=False):
             sign = 1 if axis>0 else -1
             direction = (sign,0) if abs(dx)>1e-6 else (0,sign)
             keys(app, (mapping[direction],))
-            tick(min(dt, abs(axis)/2.5))
+            tick(min(dt, abs(axis)/speed))
         else:
             raise AssertionError(('blocked', (x,y), cell(), g.banner))
         keys(app)
@@ -188,8 +191,13 @@ def play(app, p, fps, option, combat=False):
             if engage and (x,y)==(24,11):
                 for _ in range(8):
                     if not g.guard_hp:break
+                    dx,dy = g.guard_x-g.player.x,g.guard_y-g.player.y
+                    facing = max(mapping,key=lambda axis: dx*axis[0]+dy*axis[1])
+                    keys(app,(mapping[facing],))
+                    tick(.01)
+                    keys(app)
                     click((450,200,2,2));advance(.76)
-                assert not g.guard_hp and g.state=='explore'
+                assert not g.guard_hp and g.state=='explore', (cell(), (g.guard_x,g.guard_y), g.guard_hp)
         assert cell() == target
         return len(path)-1
 

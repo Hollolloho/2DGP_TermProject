@@ -3,7 +3,7 @@ import math
 from unittest.mock import patch
 from SourceCode.frame_timing import advance_frame, FramePacer
 from .check_guardian_fsm import arena
-from SourceCode.maze_model import WALK_SPEED
+from SourceCode.maze_model import WALK_TILES_PER_SECOND
 
 
 def run():
@@ -16,7 +16,7 @@ def run():
         x=g.player.x
         for _ in range(n:=round(1/step)):
             advance_frame(lambda dt:g.update(dt,1,0),1/n)
-        assert math.isclose(g.time,1.) and math.isclose(g.player.x-x,2.5)
+        assert math.isclose(g.time,1.) and math.isclose(g.player.x-x,WALK_TILES_PER_SECOND)
     g=arena()
     for _ in range(6):
         advance_frame(g.update,.25)
