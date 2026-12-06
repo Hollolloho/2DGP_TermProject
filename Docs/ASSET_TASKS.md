@@ -12,7 +12,7 @@
 | 쿼터뷰 소품 | `sprite/quarter/props_v1/props-brazier-v2.png`, `catalog.json` | 샘물 사용 전후, 좌우 벽걸이 화로의 횃불 획득 전후, 중앙 로프 탈출구 표시 |
 | 쿼터뷰 숏컷 | `sprite/quarter/shortcuts_v1/shortcuts.png`, `catalog.json` | 퍼즐의 닫힌/열린 문과 함정방 입출구 프레임 재사용. 정상 완주 A→B/C→D 연결 출구 이동, 취소·전환만 입구 복귀 |
 | 수호자 | `sprite/quarter/guardian_v1/guardian.png`, `catalog.json` | 추적과 공격 중에도 이동·공격 방향에 맞는 대기 자세 사용. 머리 위에 공격 예고와 HP 표시 |
-| 플레이어 | `sprite/quarter/player_explorer_attack_v2/explorer.json`, `sprite/quarter/player_explorer_actions_v1/catalog.json` | 8방향 대기·걷기, 대각선 달리기, 남동 내려베기와 나머지 7방향 2연타, 지도·나침반 자세 |
+| 플레이어 | `sprite/quarter/player_explorer_v1/explorer.png`, `config/explorer.json`, `sprite/quarter/player_explorer_attack_v2/explorer.json`, `sprite/quarter/player_explorer_actions_v1/catalog.json` | 8방향 대기·걷기, 대각선 달리기, 기존 공격 원화를 쓰는 8방향 단발 베기, 지도·나침반 자세 |
 | 타이틀·HUD·방문 지도 | `sprite/ui/stone_maze/`의 배경·버튼·횃불·아이콘·지도 틀·석재 표면 | 중앙 탈출 로프, 게임 메뉴, 자원·시간·상호작용, 현재 시간대의 방문 기록 |
 | 마우스 미로 | `sprite/ui/stone_maze/puzzle-frame.png`, 공용 벽·바닥 재질 | 13×9 미로·경유지 1→2→3, 금빛 경로와 국소 문 미리보기. 완료 후 다음 시간대 예약 개방 |
 | 두 문양 석판 방 | 공용 석재·기존 문/바닥 프레임, 화면 코드 | 4×4 바닥·직선 3개/모퉁이 6개·두 문양. 드래그/R 회전 후 직접 걸어 반대편 통과하며 시간대 예약 없음 |
@@ -24,7 +24,7 @@
 
 ## 제작·승인 상태
 
-- 현행 게임은 `player_explorer_attack_v2`를 읽는다. 확정한 청록 망토·빈손 탐험가 레퍼런스와 별개이며, 새 무기·외형을 확정하지 않는다.
+- 현행 게임은 기본 동작으로 `player_explorer_v1`, 단검으로 `player_explorer_attack_v2`를 읽는다. 확정한 청록 망토·빈손 탐험가 레퍼런스와 별개이며, 새 무기·외형을 확정하지 않는다.
 - `feature/asset`에서 제작한 걷기 팩은 회색 상의·장화·검 외형으로 레퍼런스와 다르다. 본편 미연결·승인 보류이며 현재 에셋 작업도 중단 상태다.
 - 이전 코딩 검수에서 5원본×32프레임·반전 96셀·피벗·루프 검사는 통과 보고되었다. 외형 일치·N/NW/NE 팔꿈치·접지는 미완료다. 800ms 주기에서 발 미끄러짐 약 13~26px가 보고되었으며 게임 속도 변경 결정은 없다. 이전 기술 검사를 현재 외형 승인으로 해석하지 않는다.
 - 에셋 재개 시 합의된 순서는 후면 팔 시안→3방향 검수→나머지 방향·접지 확인→사용자 확인→본편 연결 판단이다. 지금 제작을 재개한다는 뜻은 아니다.
