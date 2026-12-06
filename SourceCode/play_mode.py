@@ -20,6 +20,10 @@ class PlayMode:
         self.test_course = getattr(args, 'test_course', False)
         self.output = project / "output/topdown" if output is None else output
         self.output.mkdir(parents=True, exist_ok=True)
+        from .user_settings import UserSettings
+        self.project = project
+        self.preferences = getattr(args, 'preferences', None) or UserSettings(
+            project, profile=self.output.parent/'settings.json' if output is not None else None)
         self.presentation = Presentation(project)
         self.view = View(project, course_entrances=self.test_course, presentation=self.presentation)
         self.game = self.new_game()
@@ -36,6 +40,7 @@ class PlayMode:
         self.mouse = MouseLook(p)
         self.running = True
         self.audio = Audio(project, presentation=self.presentation)
+        self.audio.set_levels(self.preferences.current.music,self.preferences.current.sfx)
 
     def new_game(self, run_number=0):
         return Game(self.seed, run_number, self.view.player_catalog['clips'],

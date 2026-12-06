@@ -43,9 +43,17 @@ def run():
         title = '2DGP | Test Course' if args.test_course else 'Maze · Quarter-view / First-person trap · pico2d'
         p.SDL_SetWindowTitle(p.window, title.encode())
         if not args.smoke:
+            from .user_settings import UserSettings, set_display
+            args.preferences = UserSettings(project)
+            try:
+                args.preferences.current = set_display(args.preferences.current, startup=True)
+            except RuntimeError:
+                from dataclasses import replace
+                args.preferences.current = set_display(replace(args.preferences.current, fullscreen=False))
             # Python 호스트 창이 숨겨져 있어도 실제 게임 창은 표시한다.
-            p.SDL_HideWindow(p.window)
             p.SDL_ShowWindow(p.window)
+            if p.SDL_GetWindowFlags(p.window) & p.SDL_WINDOW_MINIMIZED:
+                p.SDL_RestoreWindow(p.window)
             p.SDL_RaiseWindow(p.window)
         show_intro = not (args.smoke or args.overview or args.trap_preview)
         if show_intro:
@@ -53,7 +61,7 @@ def run():
 
             if not show_school_credit(p, project, width, height):
                 return
-            if not show_title_menu(project):
+            if not show_title_menu(project, args.preferences):
                 return
         mode = PlayMode(project, args)
         if show_intro:
@@ -71,7 +79,9 @@ def run():
 
 def show_school_credit(p, project, width, height):
     credit = p.load_image(str(project / 'sprite/ui/tuk_credit.png'))
-    destination = p.SDL_Rect((width-credit.w)//2, (height-credit.h)//2, credit.w, credit.h)
+    out_w, out_h = ctypes.c_int(width), ctypes.c_int(height)
+    p.SDL_GetRendererOutputSize(p.renderer, ctypes.byref(out_w), ctypes.byref(out_h))
+    destination = p.SDL_Rect((out_w.value-credit.w)//2, (out_h.value-credit.h)//2, credit.w, credit.h)
     event = p.SDL_Event()
     deadline = None
     pacer = FramePacer()

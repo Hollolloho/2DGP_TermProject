@@ -41,6 +41,7 @@ class Audio:
     def __init__(self,root, *, presentation=None):
         self.root = Path(root)
         self.presentation = Presentation(root) if presentation is None else presentation
+        self.music_percent = self.sfx_percent = 100
         self.footstep_samples = ()
         self.sample_paths = ()
         self.cue_paths = {}
@@ -63,6 +64,10 @@ class Audio:
             self.roll = rolling_sound()
             self.reload_settings()
 
+    def set_levels(self, music, sfx):
+        self.music_percent, self.sfx_percent = music, sfx
+        self.reload_settings()
+
     def reload_settings(self):
         audio = self.presentation.data['audio']
         foot = audio['footsteps']
@@ -78,7 +83,7 @@ class Audio:
                 self.stop_music()
                 self.music, self.music_path = track, music['file']
         if self.music:
-            self.music.set_volume(music['volume'])
+            self.music.set_volume(round(music['volume']*self.music_percent/100))
         paths = tuple(foot['files'])
         try:
             if paths != self.sample_paths:
@@ -88,7 +93,7 @@ class Audio:
             # A path can exist but point to audio the mixer cannot decode.
             pass
         for sample in self.footstep_samples:
-            sample.set_volume(foot['volume'])
+            sample.set_volume(round(foot['volume']*self.sfx_percent/100))
         for name, cue in audio['cues'].items():
             path = cue['file']
             if path != self.cue_paths.get(name):
@@ -98,7 +103,9 @@ class Audio:
                 except OSError:
                     pass
             if sample := getattr(self,name):
-                sample.set_volume(cue['volume'])
+                sample.set_volume(round(cue['volume']*self.sfx_percent/100))
+        if self.roll:
+            self.roll.set_volume(round(128*self.sfx_percent/100))
 
     def play_slash(self, contact):
         if self.swing:

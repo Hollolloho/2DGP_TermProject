@@ -10,7 +10,7 @@ import pico2d.pico2d as p
 from .title_atmosphere import TitleTorch, draw_dust
 
 
-BUTTONS = (('start','게임 시작'), ('controls','조작법'), ('exit','종료'))
+BUTTONS = (('start','게임 시작'), ('controls','조작법'), ('settings','설정'), ('exit','종료'))
 TITLE_SIZE = (1280,800)
 CREAM = (249, 232, 204)
 GOLD = (228, 180, 114)
@@ -18,13 +18,14 @@ MUTED = (211, 190, 162)
 CONTROLS = (
     ('W / A / S / D', '통로 이동  ↖ / ↙ / ↘ / ↗'),
     ('Shift + 이동', '달리기'),
-    ('좌클릭', '단검 2연타'),
+    ('좌클릭', '단검 한 번 베기'),
     ('좌클릭 드래그', '누른 채 움직여 마우스 미로 풀기'),
     ('F', '상호작용'),
     ('M / 지도 클릭', '방문 지도 열기·닫기'),
     ('C 길게', '정지 중 나침반 들기'),
-    ('Esc', '지도·퍼즐 닫기 / 함정방 복귀 / 탐색 종료'),
+    ('Esc / X', '일시정지 / 게임 종료 확인'),
     ('R', '새 회차 시작'),
+    ('F2', '설정 열기'),
 )
 
 
@@ -39,17 +40,23 @@ def discard_startup_input():
     p.SDL_FlushEvents(p.SDL_MOUSEBUTTONDOWN, p.SDL_MOUSEBUTTONUP)
 
 
-def show_title_menu(project):
+def show_title_menu(project, preferences=None, *, confirm_exit=False):
+    from .user_settings import UserSettings
+    if preferences is None:
+        preferences = UserSettings(project)
     width,height = ctypes.c_int(),ctypes.c_int()
     p.SDL_RenderGetLogicalSize(p.renderer,ctypes.byref(width),ctypes.byref(height))
     assert p.SDL_RenderSetLogicalSize(p.renderer,*TITLE_SIZE) == 0
     try:
-        return title_menu(project/theme.ART_DIR)
+        return title_menu(project/theme.ART_DIR, preferences, project, confirm_exit)
     finally:
         p.SDL_RenderSetLogicalSize(p.renderer,width.value,height.value)
 
 
-def title_menu(art):
+def title_menu(art, preferences, project, confirm_exit):
+    from .settings_menu import ChoiceMenu, SettingsMenu, close_requested
+    settings = None
+    exit_menu = ChoiceMenu.exit_prompt(project) if confirm_exit else None
     scene = json.loads((art/'title-flame.json').read_text(encoding='utf-8'))
     background = p.load_image(str(art/scene['background']))
     plate = p.load_image(str(art/'title-button.png'))
@@ -82,8 +89,13 @@ def title_menu(art):
         shade = 255 if focused else 160
         p.SDL_SetTextureColorMod(plate.texture,shade,shade,shade)
         p.SDL_RenderCopy(p.renderer,plate.texture,None,rect)
-        p.SDL_RenderCopy(p.renderer,icons.texture,p.SDL_Rect(*theme.ICONS[icon]),
-                         p.SDL_Rect(x+22,y+(h-32)//2,32,32))
+        if icon == 'settings':
+            for offset, stop in ((-8,6),(0,18),(8,10)):
+                p.SDL_SetRenderDrawColor(p.renderer,*GOLD,255)
+                p.SDL_RenderFillRect(p.renderer,p.SDL_Rect(x+23,y+h//2+offset,27,2))
+                p.SDL_RenderFillRect(p.renderer,p.SDL_Rect(x+23+stop,y+h//2+offset-3,4,8))
+        else:
+            p.SDL_RenderCopy(p.renderer,icons.texture,p.SDL_Rect(*theme.ICONS[icon]),p.SDL_Rect(x+22,y+(h-32)//2,32,32))
         if focused:
             p.SDL_SetRenderDrawColor(p.renderer,*GOLD,255)
             p.SDL_RenderFillRect(p.renderer,p.SDL_Rect(x+8,y+13,2,h-26))
@@ -105,15 +117,32 @@ def title_menu(art):
         while p.SDL_PollEvent(ctypes.byref(event)):
             if event.type == p.SDL_WINDOWEVENT and event.window.event == p.SDL_WINDOWEVENT_FOCUS_GAINED:
                 disable_text_input(p)
-            if event.type == p.SDL_QUIT or (event.type == p.SDL_WINDOWEVENT and
-                                            event.window.event == p.SDL_WINDOWEVENT_CLOSE):
-                return False
+            if close_requested(event):
+                if exit_menu is None:
+                    exit_menu = ChoiceMenu.exit_prompt(project)
+                    choice = 'opening_confirmation'
+                continue
             if choice is not None:
+                continue
+            if exit_menu is not None or settings is not None:
+                point = None
+                if event.type == p.SDL_MOUSEMOTION: point = (event.motion.x,event.motion.y)
+                if event.type == p.SDL_MOUSEBUTTONDOWN: point = (event.button.x,event.button.y)
+                if exit_menu is not None:
+                    selected_exit = exit_menu.event(event,point)
+                    if selected_exit=='exit':
+                        return False
+                    if selected_exit=='back':
+                        exit_menu = None
+                        choice = 'dismissed'
+                elif settings.event(event,point):
+                    settings = None
+                    choice = 'dismissed'
                 continue
             if event.type == p.SDL_KEYDOWN and not event.key.repeat:
                 key = event.key.keysym.sym
                 if key == p.SDLK_ESCAPE:
-                    choice = 'back' if help_open else 'quit'
+                    choice = 'back' if help_open else None
                 elif key in (p.SDLK_RETURN, p.SDLK_KP_ENTER):
                     choice = 'back' if help_open else selected
                 elif not help_open and key in (p.SDLK_UP, p.SDLK_DOWN):
@@ -135,8 +164,10 @@ def title_menu(art):
 
         if choice == 0:
             return True
-        if choice in (2, 'quit'):
-            return False
+        if choice == 3:
+            exit_menu = ChoiceMenu.exit_prompt(project)
+        if choice == 2:
+            settings = SettingsMenu(project,preferences)
         if choice == 1:
             help_open = True
             selected = 1
@@ -157,9 +188,9 @@ def title_menu(art):
                 y = 152+index*43
                 text(keys, 86, y, 20, GOLD)
                 text(description, 254, y, 20)
-            text('함정방',86,522,20,GOLD)
-            text('W/S 전후 · A/D 좌우 · 마우스 시선 회전',254,522,20)
-            text('칼날방 A → B / 돌방 C → D',254,561,20,MUTED)
+            text('함정방',86,575,20,GOLD)
+            text('W/S 전후 · A/D 좌우 · 마우스 시선 회전',254,575,20)
+            text('칼날방 A → B / 돌방 C → D',254,605,20,MUTED)
             draw_button(back,'exit','뒤로',True)
             text('Enter / Esc',344,644,20,MUTED)
         else:
@@ -167,7 +198,11 @@ def title_menu(art):
             text('미로 탈출 안내서',84,207,58)
             for index, ((icon,label),rect) in enumerate(zip(BUTTONS,buttons)):
                 draw_button(rect,icon,label,selected==index)
-            text('↑ ↓ 이동    Enter 선택    Esc 종료',86,602,20,MUTED)
+            text('↑ ↓ 이동    Enter 선택',86,670,20,MUTED)
 
+        if exit_menu is not None:
+            exit_menu.draw()
+        elif settings is not None:
+            settings.draw()
         p.SDL_RenderPresent(p.renderer)
         pacer.wait(frame_started)
