@@ -877,7 +877,7 @@ class View:
         self.hud_chip(title, ui.SAFE, 8, align='left', accent=ui.BRASS)
         if detail:self.hud_chip(detail, LW-ui.SAFE, 8, align='right', color=ui.MUTED)
         self.hud_vitals(game)
-        self.hud_chip('Esc  복귀', LW-ui.SAFE, ACTION_HUD_Y, align='right', color=ui.MUTED)
+        self.hud_chip('⌫  복귀', LW-ui.SAFE, ACTION_HUD_Y, align='right', color=ui.MUTED)
         if game.time-game.trap_entered_at < 3.:
             self.hud_chip('W/S 전후 · A/D 좌우 · Shift 달리기 · 마우스 회전',
                           LW/2, 377, color=ui.MUTED, size='small', height=18)
@@ -940,7 +940,7 @@ class View:
         color = ui.FOCUS if self.map_hover else ui.MUTED
         self.hud_panel(MAP_CONTROL_RECT, accent=ui.BRASS if self.map_hover else None)
         self.hud_icon('map',x+ui.GAP,y+4,14)
-        self.text('M / Esc  닫기' if opened else 'M  지도', x+(w+16)/2, y+h/2,
+        self.text('M  닫기' if opened else 'M  지도', x+(w+16)/2, y+h/2,
                   color, size='font', center=True)
 
     def interaction_hint(self, game):
@@ -1221,7 +1221,7 @@ class View:
         self.choice_control(CHOICE_CONFIRM_RECT,2,enabled=enabled,pending=pending)
         self.text('처리 중' if pending else f'확정 · 다음 {PHASES[game.next_phase]} 개방' if enabled else '경로를 고르세요',x+w/2,y+h/2,
                   ui.FOCUS if enabled else ui.MUTED,size='hud_font',center=True)
-        self.text('← / → 선택 · Enter 확정 · Esc 닫기',320,332,ui.MUTED,center=True)
+        self.text('← / → 선택 · Enter 확정 · Backspace 닫기',320,332,ui.MUTED,center=True)
         self.hud_vitals(game)
         self.puzzle_attack_warning(game,480,61,center=True)
 
@@ -1254,7 +1254,7 @@ class View:
 
         self.image('maze-frame', (16, 37, 488, 308))
         self.text('마우스 미로',76,68,parchment,size='title')
-        self.text('Esc 닫기',386,68,muted,size='font')
+        self.text('Backspace 닫기',386,68,muted,size='font')
         self.puzzle_attack_warning(game,270,68)
         self.text('좌클릭 드래그 · 1 → 2 → 3 → 도착' if WAYPOINTS else '좌클릭을 누른 채 도착까지 선 잇기',
                   66,94,parchment,size='font')
@@ -1455,7 +1455,7 @@ class View:
         elif len(puzzle.reached_runes) == len(RUNES):
             status = '두 문양 연결됨 · 길을 출구까지 이어 주세요'
         self.text(status,350,364,(231,211,167),size='font',center=True)
-        self.text('Esc 들어온 문으로 후퇴 · 맞은편 문을 지나 통과',350,383,(177,180,160),center=True)
+        self.text('Backspace 입구로 후퇴 · 맞은편 문을 지나 통과',350,383,(177,180,160),center=True)
 
     def path_intro(self):
         self.rectangle(0,0,LW,LH,(0,0,0,160))
@@ -1464,7 +1464,7 @@ class View:
         self.text('확인 뒤 드래그 · R 회전',320,204,ui.MUTED,size='font',center=True)
         self.hud_panel(PATH_INTRO_CONFIRM_RECT,ui.BRASS)
         self.text('확인 · Enter',320,244,ui.FOCUS,size='hud_font',center=True)
-        self.text('Esc  입구로 복귀',320,288,ui.MUTED,size='small',center=True)
+        self.text('Backspace  입구로 복귀',320,288,ui.MUTED,size='small',center=True)
 
     def path_entry_fade(self, game):
         t = min(1.,game.world_path.elapsed/ENTER_SECONDS)
@@ -1551,7 +1551,7 @@ class View:
                      (x+4,y+4,1,h-8),(x+w-5,y+4,1,h-8)):
             self.rectangle(*edge,ui.FOCUS)
         self.text('R · 검수 코스 다시 시작' if game.test_course else 'R · 새 회차 시작',320,286,ui.FOCUS,size='hud_font',center=True)
-        self.text('Enter / 클릭으로도 다시 시작 · Esc 종료',320,330,ui.MUTED,center=True)
+        self.text('Enter / 클릭으로도 다시 시작 · Esc 메뉴',320,330,ui.MUTED,center=True)
 
     def draw(self, game, fps=0):
         p.canvas_width,p.canvas_height=LW,LH

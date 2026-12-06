@@ -120,14 +120,14 @@ def main():
                 post_key(hwnd,key,False,system)
                 app.handle_events()
                 assert key+32 not in app.held
-            assert (g.player.x-start[0])*dx+(g.player.y-start[1])*dy > .4
+            assert abs((g.player.x-start[0])*dx+(g.player.y-start[1])*dy - 12*.02*g.presentation.data['movement']['walk_tiles_per_second']) < 1e-6
             g.player.x,g.player.y = g.trap_cell[0]+.5,g.trap_cell[1]+.5
-            for key,system in ((0x46,True),(27,False)):
+            for key,system in ((0x46,True),(0x08,False)):
                 post_key(hwnd,key,system=system);post_key(hwnd,key,False,system)
                 app.handle_events();app.update(.02)
                 assert g.state == ('trap' if key == 0x46 else 'explore')
             assert not app.held
-            print('PASS: native SYSKEYDOWN/UP and plain keys keep SDL movement, title Enter, F entry and Esc return')
+            print('PASS: native SYSKEYDOWN/UP and plain keys keep SDL movement, title Enter, F entry and Backspace return')
             app.finish()
             app = None
         common.RemoveWindowSubclass(hwnd,lower,731)

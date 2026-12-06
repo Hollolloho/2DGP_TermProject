@@ -1,4 +1,4 @@
-"""Blade re-entry resets yaw/hurt flash through actual SDL F/Esc/mouse/W."""
+"""Blade re-entry resets yaw/hurt flash through actual SDL F/Backspace/mouse/W."""
 from math import pi
 from SourceCode.maze_model import Game, TRAP_PLANES, blade_position
 from .check_boulder_render import press, keys, move_mouse
@@ -23,7 +23,7 @@ def run(app):
         move_mouse(app,8000);move_mouse(app,1200)
         assert abs(abs(g.trap_yaw)-pi) < 1e-9
         keys(app,(p.SDLK_w,))
-        press(app,p.SDLK_ESCAPE)
+        press(app,p.SDLK_BACKSPACE)
         outside = g.player.x,g.player.y
         assert not app.held
         app.update(.01)
@@ -38,6 +38,6 @@ def run(app):
             app.update(1/144)
         keys(app)
         assert g.trap_progress > 0 and g.trap_velocity > 0 and g.player.hp == 80
-        print('PASS: SDL blade hit -> mouse half-turn -> Esc/F re-entry resets both yaws and flash; first delta suppressed, 144Hz W advances.')
+        print('PASS: SDL blade hit -> mouse half-turn -> Backspace/F re-entry resets both yaws and flash; first delta suppressed, 144Hz W advances.')
     finally:
         app.game = original;app.release_input();app.sync_mouse()

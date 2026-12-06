@@ -156,7 +156,7 @@ def run(app):
                 mouse(p.SDL_MOUSEBUTTONUP,target)
                 assert game.connection.pieces[0].cell == (0,1) and game.connection.pieces[0].rotation == saved
             mouse(p.SDL_MOUSEBUTTONDOWN,connection_center((0,1)))
-            press(app,p.SDLK_r);press(app,p.SDLK_ESCAPE)
+            press(app,p.SDLK_r);press(app,p.SDLK_BACKSPACE)
             assert game.state == 'explore' and (game.player.x,game.player.y) == game.path_return
             assert game.connection.pieces[0].cell == (0,1) and game.connection.pieces[0].rotation == saved
             mouse(p.SDL_MOUSEBUTTONDOWN,(610,90))
@@ -266,7 +266,7 @@ def run(app):
                 walk_to(point)
             assert game.state == 'explore' and (game.player.x,game.player.y) == (8.5,1.5)
             assert game.phase_time < PHASE_SECONDS
-            print(f'PASS: {width}x{height} actual 9 slabs: all loose slots/four rotations/shelf return, bad drop/Esc/focus rollback, missing-rune exit refusal, live rune pixels and closed-side SDL blocking; both rune orders solve.')
+            print(f'PASS: {width}x{height} actual 9 slabs: all loose slots/four rotations/shelf return, bad drop/Backspace/focus rollback, missing-rune exit refusal, live rune pixels and closed-side SDL blocking; both rune orders solve.')
             print(f'PASS: {width}x{height} native torch/W/F/entry -> assemble -> physical exit -> reverse return; scripted 15s reading + edits + blocked-side attempt included: outward {forward_time:.2f}s, round trip {game.phase_time:.2f}s/60s; not human play timing.')
         press(app,p.SDLK_r)
         fresh=app.game

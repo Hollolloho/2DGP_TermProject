@@ -68,7 +68,7 @@ def run(app):
             press(app,p.SDLK_RETURN);press(app,p.SDLK_RETURN);app.update(.02)
             assert game.shortcut_choice.preview==1 and game.shortcut_choice.selected is None
             assert not app.held and not game.attack_hits_ms
-            press(app,p.SDLK_ESCAPE);press(app,p.SDLK_f)
+            press(app,p.SDLK_BACKSPACE);press(app,p.SDLK_f)
             assert app.view.choice_focus==1 and game.shortcut_choice.preview==1
             mouse(p.SDL_MOUSEMOTION,center(CHOICE_CARD_RECTS[0]))
             assert app.view.choice_focus==1 and app.view.choice_hover==0
@@ -95,7 +95,7 @@ def run(app):
             assert p.SDL_PushEvent(event)==1;app.handle_events()
             assert app.view.choice_focus==2 and game.shortcut_choice.preview==0
             press(app,p.SDLK_RETURN)
-            press(app,p.SDLK_ESCAPE);app.update(.02)
+            press(app,p.SDLK_BACKSPACE);app.update(.02)
             assert game.state=='explore' and game.shortcut_choice.selected is None and not game.attack_hits_ms
 
             game=fresh();walk_cells(game,shortest_path(game.grid,game.spawn,game.exit)[:12]);press(app,p.SDLK_m)
@@ -109,7 +109,7 @@ def run(app):
             capture('map',width,height)
             assert saved==tuple((set(a),set(b)) for a,b in zip(game.observed_by_phase,game.visited_by_phase))
             position=game.player.x,game.player.y
-            keys(app,(p.SDLK_w,));app.update(.02);press(app,p.SDLK_ESCAPE)
+            keys(app,(p.SDLK_w,));app.update(.02);press(app,p.SDLK_BACKSPACE)
             assert not game.map_open and not app.held
             app.update(.05)
             assert position==(game.player.x,game.player.y)
@@ -139,7 +139,7 @@ def run(app):
             assert not app.game.attack_hits_ms and (app.game.player.x,app.game.player.y)==tuple(n+.5 for n in app.game.spawn)
             mouse(p.SDL_MOUSEBUTTONUP,center(RESULT_RESTART_RECT))
             assert not app.puzzle_mouse_held
-            print(f'PASS: {width}x{height} focus/hover/draft/disabled/pending pixels, separate keyboard confirm, mixed input without attack/movement leak, private map + Esc release, result reason and course/general R.')
+            print(f'PASS: {width}x{height} focus/hover/draft/disabled/pending pixels, separate keyboard confirm, mixed input without attack/movement leak, private map + Backspace release, result reason and course/general R.')
 
         for cause in ('focus','hit','phase'):
             game=open_choice();press(app,p.SDLK_RETURN);press(app,p.SDLK_DOWN);press(app,p.SDLK_RETURN)

@@ -80,7 +80,7 @@ def run(app):
         texts = labels(app)
         assert '방문 지도' in texts and '중앙' not in texts
         view.capture(app.output/'hud/02-map.png')
-        press(app,p.SDLK_ESCAPE)
+        press(app,p.SDLK_BACKSPACE)
         assert not game.map_open and app.running
         game.puzzle_reserved_phase = game.next_phase
         texts = labels(app)

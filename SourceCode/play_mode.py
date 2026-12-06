@@ -6,6 +6,7 @@ from .maze_model import Game
 from .game_view import View, LW, LH, PUZZLE_OFFSET_X, CHOICE_CARD_RECTS, CHOICE_CONFIRM_RECT, RESULT_RESTART_RECT
 from .game_view import MAP_CONTROL_RECT
 from .game_audio import Audio
+from .settings_menu import ChoiceMenu, SettingsMenu, close_requested
 from .first_person import MouseLook, turned_yaw
 from .window_input import disable_text_input
 from .presentation import Presentation
@@ -24,9 +25,11 @@ class PlayMode:
         self.project = project
         self.preferences = getattr(args, 'preferences', None) or UserSettings(
             project, profile=self.output.parent/'settings.json' if output is not None else None)
+        self.settings_menu = self.pause_menu = self.exit_menu = None
+        self.return_to_title = False
         self.presentation = Presentation(project)
         self.view = View(project, course_entrances=self.test_course, presentation=self.presentation)
-        self.game = self.new_game()
+        self.game = self.new_game(getattr(args, 'run_number', 0))
         self.game.reveal_all = args.overview
         if args.trap_preview:
             self.game.player.x,self.game.player.y=self.game.trap_cell[0]+.5,self.game.trap_cell[1]+.5
@@ -51,12 +54,13 @@ class PlayMode:
         self.release_input()
         self.sync_mouse()
 
-    def release_input(self):
+    def release_input(self, *, keep_click=False):
         self.held.clear()
         self.game.cancel_puzzle_drag()
         self.game.choice_confirm_requested = False
         self.view.connection_pointer = None
-        self.puzzle_mouse_held = False
+        if not keep_click:
+            self.puzzle_mouse_held = False
         self.game.boulder_return_requested = self.game.boulder_exit_requested = False
         self.view.choice_hover = None
         self.view.map_hover = False
@@ -103,18 +107,93 @@ class PlayMode:
         self.view.choice_focus, self.view.choice_hover = focus, None
         return True
 
+    @property
+    def menu(self):
+        return self.exit_menu or self.settings_menu or self.pause_menu
+
+    def open_pause(self):
+        options = [('back','계속하기')]
+        if self.game.map_open:
+            options.append(('leave','지도 닫기'))
+        elif self.game.state=='puzzle':
+            options.append(('leave','퍼즐 닫기'))
+        elif self.game.state in ('trap','path_room'):
+            options.append(('leave','입구로 복귀'))
+        options.extend([('settings','설정'),('title','게임 타이틀로'),('quit','게임 종료')])
+        self.pause_menu = ChoiceMenu(self.project,'일시정지',options)
+        self.release_input(keep_click=True)
+        self.sync_mouse()
+
+    def leave_context(self):
+        # Keep the active mouse press owned by the room until button-up.
+        self.held.clear()
+        if self.game.map_open:
+            self.toggle_map()
+        elif self.game.state == 'path_room':
+            self.game.return_from_path()
+        elif self.game.state == 'puzzle':
+            self.game.close_puzzle()
+        elif self.game.state == 'trap':
+            if self.game.trap_kind == 'boulder':
+                self.game.request_boulder_return()
+            else:
+                self.game.return_from_trap()
+        self.sync_mouse()
+
+    def menu_event(self,event):
+        point = None
+        if event.type in (p.SDL_MOUSEMOTION,p.SDL_MOUSEBUTTONDOWN):
+            pos = event.motion if event.type == p.SDL_MOUSEMOTION else event.button
+            logical = self.mouse_point(pos, include_puzzle_offset=False)
+            if logical is not None:
+                point = logical[0]*2, logical[1]*2
+        if event.type == p.SDL_MOUSEBUTTONUP and event.button.button == p.SDL_BUTTON_LEFT:
+            self.puzzle_mouse_held = False
+        selected = self.menu.event(event,point)
+        if not selected:
+            return False
+        held_click = self.puzzle_mouse_held or (event.type == p.SDL_MOUSEBUTTONDOWN and event.button.button == p.SDL_BUTTON_LEFT)
+        self.release_input()
+        self.puzzle_mouse_held = held_click
+        if self.exit_menu:
+            self.exit_menu = None
+            if selected == 'exit':
+                self.running = False
+        elif self.settings_menu:
+            self.settings_menu = None
+        elif selected == 'settings':
+            self.settings_menu = SettingsMenu(self.project,self.preferences,self.audio)
+        elif selected == 'quit':
+            self.exit_menu = ChoiceMenu.exit_prompt(self.project)
+        elif selected == 'title':
+            self.return_to_title = True
+            self.running = False
+        else:
+            self.pause_menu = None
+            if selected == 'leave':
+                self.leave_context()
+        self.sync_mouse()
+        return True
+
     def sync_mouse(self):
-        self.mouse.capture(self.running and self.focused and self.mouse_inside and self.game.state == 'trap')
+        self.mouse.capture(self.running and self.focused and self.mouse_inside and self.game.state == 'trap' and self.menu is None)
 
     def handle_events(self):
         self.sync_mouse()
         event = p.SDL_Event()
+        menu_closed = False
         while p.SDL_PollEvent(ctypes.byref(event)):
             self.sync_choice_focus()
-            if event.type == p.SDL_QUIT:
-                self.running = False
+            if close_requested(event):
+                if self.exit_menu is None:
+                    self.exit_menu = ChoiceMenu.exit_prompt(self.project)
+                    self.release_input(keep_click=True)
+                    self.sync_mouse()
+                    menu_closed = True
             elif event.type == p.SDL_WINDOWEVENT and event.window.event == p.SDL_WINDOWEVENT_FOCUS_LOST:
                 self.focused = False
+                if self.settings_menu is not None:
+                    self.settings_menu.drag = None
                 self.sync_mouse()
                 self.release_input()
             elif event.type == p.SDL_WINDOWEVENT and event.window.event == p.SDL_WINDOWEVENT_FOCUS_GAINED:
@@ -133,15 +212,30 @@ class PlayMode:
                 continue
             elif event.type == p.SDL_KEYUP:
                 self.held.discard(event.key.keysym.sym)
+            elif menu_closed:
+                if event.type == p.SDL_MOUSEBUTTONUP and event.button.button == p.SDL_BUTTON_LEFT:
+                    self.puzzle_mouse_held = False
+                continue
+            elif self.menu is not None:
+                menu_closed = self.menu_event(event)
             elif event.type == p.SDL_KEYDOWN:
                 if event.key.repeat:
                     continue
                 key = event.key.keysym.sym
+                if key == p.SDLK_ESCAPE:
+                    self.open_pause()
+                    menu_closed = True
+                    continue
+                if key == p.SDLK_F2:
+                    self.settings_menu = SettingsMenu(self.project,self.preferences,self.audio)
+                    self.release_input(keep_click=True)
+                    self.sync_mouse()
+                    continue
                 if self.game.state == 'path_room' and self.game.path_intro_open:
                     self.held.clear()
                     if key in (p.SDLK_RETURN,p.SDLK_KP_ENTER,p.SDLK_SPACE,p.SDLK_f):
                         self.game.confirm_path_intro()
-                    elif key == p.SDLK_ESCAPE:
+                    elif key == p.SDLK_BACKSPACE:
                         self.game.return_from_path()
                     elif key == p.SDLK_r:
                         self.restart()
@@ -155,30 +249,14 @@ class PlayMode:
                     self.game.rotate_connection()
                     continue
                 if (self.game.state == 'path_room' and self.game.world_path.stage == 'entering'
-                        and key not in (p.SDLK_ESCAPE,p.SDLK_F10)):
+                        and key not in (p.SDLK_BACKSPACE,p.SDLK_F10)):
                     continue
                 # 변형과 퍼즐 중 이동 키를 보관하지 않는다.
-                if self.game.state in ('shifting', 'puzzle') and key not in (p.SDLK_r, p.SDLK_ESCAPE, p.SDLK_F10):
+                if self.game.state in ('shifting', 'puzzle') and key not in (p.SDLK_r, p.SDLK_BACKSPACE, p.SDLK_F10):
                     continue
                 self.held.add(key)
-                if key == p.SDLK_ESCAPE:
-                    previous = self.game.state
-                    if self.game.map_open:
-                        self.toggle_map()
-                    elif self.game.state == 'path_room':
-                        self.game.return_from_path()
-                    elif self.game.state == 'puzzle':
-                        self.game.close_puzzle()
-                    elif self.game.state == 'trap':
-                        if self.game.trap_kind == 'boulder':
-                            self.game.request_boulder_return()
-                        else:
-                            self.game.return_from_trap()
-                            self.sync_mouse()
-                    else:
-                        self.running = False
-                    if previous != self.game.state:
-                        self.held.clear()
+                if key == p.SDLK_BACKSPACE:
+                    self.leave_context()
                 elif key == p.SDLK_f:
                     previous = self.game.state
                     self.game.interact()
@@ -276,12 +354,12 @@ class PlayMode:
         self.sync_mouse()
         self.sync_choice_focus()
 
-    def mouse_point(self, event):
+    def mouse_point(self, event, *, include_puzzle_offset=True):
         width, height = ctypes.c_int(), ctypes.c_int()
         p.SDL_GetWindowSize(p.window, ctypes.byref(width), ctypes.byref(height))
         point = window_to_logical((event.x,event.y),(width.value,height.value),self.view.output_size())
         if point is None:return None
-        offset = PUZZLE_OFFSET_X if self.game.state == 'puzzle' and self.game.puzzle_tab == 'maze' else 0
+        offset = PUZZLE_OFFSET_X if include_puzzle_offset and self.game.state == 'puzzle' and self.game.puzzle_tab == 'maze' else 0
         return point[0]-offset,point[1]
 
     def movement_axes(self):
@@ -292,6 +370,8 @@ class PlayMode:
         return horizontal, vertical
 
     def update(self, dt):
+        if self.menu is not None:
+            return
         dx, dy = self.movement_axes()
         previous = self.game.state
         self.game.update(dt,dx,dy,bool(self.held & {p.SDLK_LSHIFT,p.SDLK_RSHIFT}))
@@ -320,6 +400,8 @@ class PlayMode:
             self.audio.reload_settings()
         self.view.compass_held = p.SDLK_c in self.held
         self.view.draw(self.game, 1 / max(.001, dt))
+        if self.menu is not None:
+            self.menu.draw()
         p.SDL_RenderPresent(p.renderer)
 
     def finish(self):

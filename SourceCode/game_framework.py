@@ -56,21 +56,29 @@ def run():
                 p.SDL_RestoreWindow(p.window)
             p.SDL_RaiseWindow(p.window)
         show_intro = not (args.smoke or args.overview or args.trap_preview)
-        if show_intro:
-            from .title_menu import discard_startup_input, show_title_menu
-
-            if not show_school_credit(p, project, width, height):
-                return
-            if not show_title_menu(project, args.preferences):
-                return
-        mode = PlayMode(project, args)
-        if show_intro:
-            discard_startup_input()
-        if args.smoke:
-            from TestCode.check_game_render import run as check_render
-            check_render(mode)
-        else:
-            run_loop(mode, p)
+        from .title_menu import discard_startup_input, show_title_menu
+        intro_result = show_school_credit(p, project, width, height) if show_intro else True
+        if not intro_result:
+            return
+        while True:
+            if show_intro:
+                if not show_title_menu(project,args.preferences, confirm_exit=intro_result=='quit_requested'):
+                    break
+                intro_result = True
+            mode = PlayMode(project, args)
+            if show_intro:
+                discard_startup_input()
+            if args.smoke:
+                from TestCode.check_game_render import run as check_render
+                check_render(mode)
+            else:
+                run_loop(mode,p)
+            if not mode.return_to_title:
+                break
+            args.run_number = mode.game.run_number + 1
+            mode.finish()
+            mode = None
+            show_intro = True
     finally:
         if mode:
             mode.finish()
@@ -78,6 +86,7 @@ def run():
 
 
 def show_school_credit(p, project, width, height):
+    from .settings_menu import close_requested
     credit = p.load_image(str(project / 'sprite/ui/tuk_credit.png'))
     out_w, out_h = ctypes.c_int(width), ctypes.c_int(height)
     p.SDL_GetRendererOutputSize(p.renderer, ctypes.byref(out_w), ctypes.byref(out_h))
@@ -92,9 +101,8 @@ def show_school_credit(p, project, width, height):
         while p.SDL_PollEvent(ctypes.byref(event)):
             if event.type == p.SDL_WINDOWEVENT and event.window.event == p.SDL_WINDOWEVENT_FOCUS_GAINED:
                 disable_text_input(p)
-            if event.type == p.SDL_QUIT or (event.type == p.SDL_WINDOWEVENT and
-                                            event.window.event == p.SDL_WINDOWEVENT_CLOSE):
-                return False
+            if close_requested(event):
+                return 'quit_requested'
             if event.type == p.SDL_KEYDOWN and not event.key.repeat:
                 skip |= event.key.keysym.sym in (p.SDLK_RETURN, p.SDLK_KP_ENTER, p.SDLK_SPACE)
             elif event.type == p.SDL_MOUSEBUTTONDOWN:

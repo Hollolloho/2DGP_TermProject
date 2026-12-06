@@ -228,7 +228,7 @@ def check_course(app):
     assert game.map_open and not game.boulder_available()
     assert 'C' in map_badges(app) and 'D' not in map_badges(app)
     picture(app,'02-C-map.png')
-    press(app,p.SDLK_ESCAPE)
+    press(app,p.SDLK_BACKSPACE)
     assert not game.map_open and app.running
     keys(app,(p.SDLK_w,p.SDLK_LSHIFT))
     press(app,p.SDLK_f)
@@ -298,7 +298,7 @@ def check_course(app):
         for _ in range(10):step(app,.05)
         assert game.map_open and {'C','D'} <= set(map_badges(app))
         picture(app,'08-D-map.png')
-        press(app,p.SDLK_ESCAPE)
+        press(app,p.SDLK_BACKSPACE)
         assert not game.map_open and app.running
     finally:
         app.audio.blade = original_blade
@@ -403,7 +403,7 @@ def check_mouse_look(app):
     move_mouse(app,-9999)
     move_mouse(app,-1200)
     assert isclose(room.yaw,-pi/2)
-    press(app,p.SDLK_ESCAPE)
+    press(app,p.SDLK_BACKSPACE)
     app.update(.02)
     assert game.state == 'explore' and mouse_state() == initial
     press(app,p.SDLK_f)
@@ -412,7 +412,7 @@ def check_mouse_look(app):
     room.phase_offsets[0] = CYCLE_SECONDS/2-room.time
     app.update(.02)
     assert game.state == 'failed' and mouse_state() == initial
-    print('PASS: SDL relative motion, both side views, view-relative movement, inert Q down/up (pixels and pan), 180-degree mouse look, focus/re-entry delta suppression and cursor restoration after Esc/failure.')
+    print('PASS: SDL relative motion, both side views, view-relative movement, inert Q down/up (pixels and pan), 180-degree mouse look, focus/re-entry delta suppression and cursor restoration after Backspace/failure.')
 
 
 def check_controls(app):
@@ -441,15 +441,15 @@ def check_controls(app):
     keys(app,(p.SDLK_w,))
     for _ in range(4):step(app)
     assert not room.running and room.z > before
-    press(app,p.SDLK_ESCAPE)
-    assert game.state == 'trap', 'Esc must queue until the shared phase update'
+    press(app,p.SDLK_BACKSPACE)
+    assert game.state == 'trap', 'Backspace must queue until the shared phase update'
     step(app)
     assert game.state == 'explore' and not app.held and room.vx == room.vz == 0.
     press(app,p.SDLK_f)
     assert game.state == 'trap' and game.boulder_room is room and room.time == 0.
     press(app,p.SDLK_r)
     assert app.game is not game and app.game.boulder_room is None and not app.held
-    print('PASS: SDL W/S/A/D axes, opposing cancellation, shared Shift cost, deferred Esc/re-entry and R reset.')
+    print('PASS: SDL W/S/A/D axes, opposing cancellation, shared Shift cost, deferred Backspace/re-entry and R reset.')
 
 
 def check_boundaries(app):
@@ -469,8 +469,8 @@ def check_boundaries(app):
         if outcome == 'phase':game.phase_time = PHASE_SECONDS-.01
         keys(app,(p.SDLK_w,p.SDLK_LSHIFT))
         press(app,p.SDLK_f)
-        if outcome != 'collision':press(app,p.SDLK_ESCAPE)
-        assert game.state == 'trap', 'Esc/F resolved before the world phase boundary'
+        if outcome != 'collision':press(app,p.SDLK_BACKSPACE)
+        assert game.state == 'trap', 'Backspace/F resolved before the world phase boundary'
         step(app)
         assert not app.held and not game.boulder_completed
         assert game.landing_cell is None and game.boulder_exit not in game.visited
@@ -500,7 +500,7 @@ def check_boundaries(app):
     step(app)
     assert game.time > before and app.mouse.restore is None
     assert not app.held and not game.boulder_exit_requested and not game.boulder_return_requested
-    print('PASS: SDL Esc/F/phase/contact priority, failure, R, focus loss and held/exit clearing.')
+    print('PASS: SDL Backspace/F/phase/contact priority, failure, R, focus loss and held/exit clearing.')
 
 
 def run(app):

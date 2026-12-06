@@ -86,7 +86,7 @@ def run(app):
                 color = tuple(frame[(round(y)*2*1280+round(x)*2)*4:][:3])
                 assert color == (ui.BRASS if CHOICE_CARD_RECTS[index] == (x,y,w,h) else ui.RULE)
             capture(f'choice-compare-{width}.png',width,height)
-            press(app,p.SDLK_ESCAPE)
+            press(app,p.SDLK_BACKSPACE)
             assert game.state == 'explore' and game.shortcut_choice.preview == index
             open_panel(game)
             assert game.shortcut_choice.preview == index
@@ -174,7 +174,7 @@ def run(app):
                 game.guard = CHOICE_START;game.guard_attack_at = game.time+.01
             mouse(p.SDL_MOUSEBUTTONDOWN,center(CHOICE_CONFIRM_RECT))
             assert game.choice_confirm_requested
-            if cause == 'escape':press(app,p.SDLK_ESCAPE)
+            if cause == 'escape':press(app,p.SDLK_BACKSPACE)
             elif cause == 'phase':game.phase_time = PHASE_SECONDS-.01
             elif cause == 'focus':
                 event=p.SDL_Event();event.type=p.SDL_WINDOWEVENT;event.window.event=p.SDL_WINDOWEVENT_FOCUS_LOST
@@ -192,7 +192,7 @@ def run(app):
         press(app,p.SDLK_r)
         assert app.game is not game and app.game.shortcut_choice.preview is None
         assert app.game.shortcut_choice.selected is None and not app.game.shortcut_choice.opened
-        print('PASS: actual SDL Esc/focus/hit/phase beats pending confirm without attack leak; same-phase draft survives, guardian/time run in comparison, R resets all choice records.')
+        print('PASS: actual SDL Backspace/focus/hit/phase beats pending confirm without attack leak; same-phase draft survives, guardian/time run in comparison, R resets all choice records.')
     finally:
         p.SDL_SetWindowSize(p.window,1280,800)
         app.game = original;app.release_input();picture(app)

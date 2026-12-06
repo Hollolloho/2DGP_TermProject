@@ -39,7 +39,7 @@ def run(app):
         assert any('W/S' in t for t in labels(app))
         for _ in range(64):app.update(.05)
         assert not any('W/S' in t for t in labels(app))
-        press(app,p.SDLK_ESCAPE);press(app,p.SDLK_f)
+        press(app,p.SDLK_BACKSPACE);press(app,p.SDLK_f)
         assert any('W/S' in t for t in labels(app))
         for hz in (30,60,120,144):
             for seconds in (0.,1.7,3.2,6.1):

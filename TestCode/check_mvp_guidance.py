@@ -153,17 +153,17 @@ def run(app):
                 app.update(.05)
                 assert (g.player.x,g.player.y)==position and g.time>saved[0] and not app.held
                 inject_key(p.SDLK_w,False);app.handle_events()
-                press(app,p.SDLK_ESCAPE)
+                press(app,p.SDLK_BACKSPACE)
                 assert (g.player.x,g.player.y,g.player.direction,g.player.screen_facing)==entry
                 press(app,p.SDLK_f)
                 for _ in range(21):app.update(.05)
                 assert not g.path_intro_open
-                press(app,p.SDLK_ESCAPE)
+                press(app,p.SDLK_BACKSPACE)
             app.game=g=Game(117,player_clips=view.player_catalog['clips'],test_course=True);g.guard_hp=0
             g.player.x,g.player.y=g.path_entry[0]+.5,g.path_entry[1]+.5;app.release_input()
             press(app,p.SDLK_f)
             for _ in range(21):app.update(.05)
-            press(app,p.SDLK_ESCAPE);assert not g.path_intro_seen
+            press(app,p.SDLK_BACKSPACE);assert not g.path_intro_seen
             press(app,p.SDLK_f)
             for _ in range(21):app.update(.05)
             assert g.path_intro_open
@@ -174,7 +174,7 @@ def run(app):
             inject_mouse(p.SDL_MOUSEBUTTONUP,room_screen(-2.5,-.5));app.handle_events()
             assert g.connection.held is None
             # R during the modal restarts; R after confirmation still rotates slabs.
-            press(app,p.SDLK_ESCAPE);press(app,p.SDLK_r)
+            press(app,p.SDLK_BACKSPACE);press(app,p.SDLK_r)
             fresh=app.game;fresh.guard_hp=0
             fresh.player.x,fresh.player.y=fresh.path_entry[0]+.5,fresh.path_entry[1]+.5
             press(app,p.SDLK_f)
@@ -182,7 +182,7 @@ def run(app):
             assert fresh.path_intro_open
             press(app,p.SDLK_r)
             assert app.game is not fresh and not app.game.path_intro_seen and not app.game.path_intro_open
-            print(f'PASS: {width}x{height} one native smooth gold/navy/red dial with current band brightness and unchanged warning hues; no dial text/goal/recommendation/seconds, official fonts/assets; both entry facings and paused card, Enter/mouse/Esc/re-entry/R without held-input leak.')
+            print(f'PASS: {width}x{height} one native smooth gold/navy/red dial with current band brightness and unchanged warning hues; no dial text/goal/recommendation/seconds, official fonts/assets; both entry facings and paused card, Enter/mouse/Backspace/re-entry/R without held-input leak.')
     finally:
         p.SDL_SetWindowSize(p.window,1280,800)
         app.game=original;app.test_course=course;app.release_input();regain_focus(app);picture(app)

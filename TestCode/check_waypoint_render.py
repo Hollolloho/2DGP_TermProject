@@ -71,7 +71,7 @@ def run(app):
             assert game.puzzle.progress == 1
             mouse(p.SDL_MOUSEBUTTONUP,game.puzzle.cursor)
             saved = game.puzzle.path[:],game.puzzle.cursor
-            press(app,p.SDLK_ESCAPE);press(app,p.SDLK_f)
+            press(app,p.SDLK_BACKSPACE);press(app,p.SDLK_f)
             assert game.state == 'puzzle' and (game.puzzle.path,game.puzzle.cursor) == saved
             assert game.puzzle.progress == 1
             mouse(p.SDL_MOUSEBUTTONDOWN,game.puzzle.cursor)
@@ -126,7 +126,7 @@ def run(app):
             advance(2/WALK_TILES_PER_SECOND)
             keys(app)
             assert abs(game.player.y-far[1]-.5) < 1e-6 and far in game.visited
-            print(f'PASS: {width}x{height} actual new board: goal-only/2-first rejected, ordered batches, partial rewind, Esc/hit resume, visible 1/2/3 status and next-phase SDL door crossing; scripted errors+15s read+solve {elapsed:.2f}s/60s, not human play timing.')
+            print(f'PASS: {width}x{height} actual new board: goal-only/2-first rejected, ordered batches, partial rewind, Backspace/hit resume, visible 1/2/3 status and next-phase SDL door crossing; scripted errors+15s read+solve {elapsed:.2f}s/60s, not human play timing.')
 
         press(app,p.SDLK_r)
         fresh = app.game

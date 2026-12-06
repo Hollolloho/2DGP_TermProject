@@ -79,7 +79,7 @@ def run(app):
                 else:assert g.state=='clear'
                 assert view.interaction_prompt is None
                 if kind in ('blade','boulder','slab','puzzle','choice'):
-                    press(app,p.SDLK_ESCAPE);app.update(.01)
+                    press(app,p.SDLK_BACKSPACE);app.update(.01)
                     assert g.state=='explore',(kind,g.state,g.world_path.stage)
                     assert (g.player.x,g.player.y,g.player.direction,g.player.screen_facing)==entry
                     shown(action)
@@ -95,7 +95,7 @@ def run(app):
             press(app,p.SDLK_m);picture(app)
             assert g.map_open and view.interaction_prompt is None
             press(app,p.SDLK_f);assert g.state=='explore' and g.map_open
-            press(app,p.SDLK_ESCAPE);shown('입장')
+            press(app,p.SDLK_BACKSPACE);shown('입장')
             route=shortest_path(g.grid,g.trap_cell,g.spawn)
             assert len(route)>2
             key_for_delta={(-1,0):p.SDLK_w,(1,0):p.SDLK_s,(0,-1):p.SDLK_d,(0,1):p.SDLK_a}
@@ -161,7 +161,7 @@ def check_compact_notices(app):
     app.view.capture(app.output/'blade-passage-at-C.png')
     press(app,p.SDLK_m);picture(app)
     assert app.view.arrival_notice is None
-    press(app,p.SDLK_ESCAPE);picture(app)
+    press(app,p.SDLK_BACKSPACE);picture(app)
     assert app.view.arrival_notice=='칼날 통로 통과'
     # One normal step away hides the F prompt while the passage title remains.
     a=(math.floor(g.player.x),math.floor(g.player.y));step_cell(a,(a[0]+1,a[1]));picture(app)
@@ -187,7 +187,7 @@ def check_compact_notices(app):
     app.game=g=Game(117,player_clips=app.view.player_catalog['clips'],test_course=True)
     app.release_input();g.player.torch=True;g.guard_hp=0
     g.player.x,g.player.y=g.trap_cell[0]+.5,g.trap_cell[1]+.5
-    press(app,p.SDLK_f);press(app,p.SDLK_ESCAPE);app.update(.01)
+    press(app,p.SDLK_f);press(app,p.SDLK_BACKSPACE);app.update(.01)
     with patch.object(app.view,'hud_chip',wraps=app.view.hud_chip) as chips:labels(app)
     assert '입장 전 위치로 복귀' in g.banner and app.view.arrival_notice is None
     assert any(c.args[0]==g.banner for c in chips.call_args_list)

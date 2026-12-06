@@ -114,7 +114,7 @@ def run(app):
             raw(p.SDL_MOUSEBUTTONDOWN,point((sx+PUZZLE_OFFSET_X,sy)))
             assert game.puzzle.dragging
             raw(p.SDL_MOUSEBUTTONUP,margin);assert not game.puzzle.dragging
-            press(app,p.SDLK_ESCAPE)
+            press(app,p.SDLK_BACKSPACE)
             game=fresh();cx,cy=game.path_entry
             game.player.x,game.player.y=cx+.5,cy+.5;game.update_visibility();press(app,p.SDLK_f)
             for _ in range(21):app.update(.05)

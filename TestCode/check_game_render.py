@@ -158,7 +158,7 @@ def run(app):
 
                 press(interact)
                 assert room.state == 'puzzle' and hint not in HUD_text()
-                press(p.SDLK_ESCAPE)
+                press(p.SDLK_BACKSPACE)
                 assert room.state == 'explore'
 
             press(p.SDLK_m)
@@ -326,7 +326,7 @@ def run(app):
             assert room.puzzle.cursor == resized and room.puzzle.preview_cell == (3, 2)
             mouse(up, resized)
             mouse(down, resized)
-            press(p.SDLK_ESCAPE)
+            press(p.SDLK_BACKSPACE)
             assert app.running and room.state == 'explore' and room.puzzle.cell == (3, 1)
             assert not room.puzzle.dragging and room.puzzle.cursor == resized
             mouse(up, resized)
@@ -1149,7 +1149,7 @@ def run(app):
     forward_progress = g.trap_progress
     press(s, ticks=12)
     assert g.trap_progress < forward_progress
-    press(p.SDLK_ESCAPE)
+    press(p.SDLK_BACKSPACE)
     assert g.state=='explore' and (player.x, player.y) == before
     snapshot('05-quarter-return-a.png')
 
@@ -1175,7 +1175,7 @@ def run(app):
         'sdl_equal_projected_speed':True,'sdl_30_60_120_variable_dt':True,'sdl_swept_corner_collision':True,
         'sdl_trap_WASD':True,
         'sdl_F_trap':True,'sdl_W_forward_first_person':True,
-        'sdl_Esc_exact_return':True,'sdl_W_trap_completion':True,
+        'sdl_Backspace_exact_return':True,'sdl_W_trap_completion':True,
         'sdl_shortcut_return_visible_and_occlusion_assist':True,
         'sdl_phase_shift':True,'fixed_hud_during_shift':True,'one_shot_phase_sounds':True,
         'sdl_dawn_puzzle_both_approaches':True,
