@@ -4,6 +4,11 @@ from array import array
 import math
 
 
+def step_lift(phase):
+    """Eye height is lowest exactly when the footfall crosses a whole step."""
+    return .006 * (1. - math.cos(math.tau * phase))
+
+
 def turned_yaw(yaw, relative_x):
     return math.remainder(yaw + relative_x * math.radians(.15), math.tau)
 

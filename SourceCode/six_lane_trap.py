@@ -90,6 +90,7 @@ def capsule_hit(start, end):
 class SixLaneTrap:
     def __init__(self, player=None):
         self.player = player if player is not None else SimpleNamespace(hp=100, stamina=100.)
+        self.walk_step_m, self.run_step_m = 1.30, 1.64
         self.reset()
 
     @property
@@ -113,7 +114,7 @@ class SixLaneTrap:
 
     def reset(self):
         self.yaw = self.movement_yaw = 0.
-        self.time = self.x = self.z = self.vx = self.vz = self.stride = 0.
+        self.time = self.x = self.z = self.vx = self.vz = self.stride = self.step_phase = 0.
         self.state = 'crossing'
         # First two rolls leave room to read the track. The last roll arrives
         # sooner, so the final crossing needs a pause rather than one held W.
@@ -220,6 +221,7 @@ class SixLaneTrap:
         self.z = target_z
         travelled = math.hypot(self.x-before[0], self.z-before[1])
         self.stride += travelled
+        self.step_phase += travelled / (self.walk_step_m+(self.run_step_m-self.walk_step_m)*sprint_fraction)
         self.running = bool(sprint_fraction and travelled > .0001)
         touching = self._swept_contact(before, (self.x, self.z), old_time, dt)
         if touching and not self.ball_touching:

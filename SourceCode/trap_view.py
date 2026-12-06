@@ -3,7 +3,7 @@ import math
 import struct
 import ctypes
 import pico2d.pico2d as p
-from .first_person import submit_mesh, view_axes
+from .first_person import submit_mesh, view_axes, step_lift
 from .maze_model import TRAP_LENGTH, TRAP_HALF_WIDTH, TRAP_HEIGHT, TRAP_LATERAL, BLADE_RADIUS, TRAP_PLANES, BLADE_HALF_THICKNESS, blade_position
 
 WIDTH, HEIGHT, TOP = 1280, 800, 60
@@ -14,7 +14,7 @@ assert VERTEX.size==ctypes.sizeof(p.SDL_Vertex)
 
 def camera(game):
     amount=min(1,math.hypot(game.trap_side_velocity,game.trap_velocity)/1.8)
-    eye=1.55+math.sin(game.trap_stride*9)*.012*amount
+    eye=1.55+step_lift(game.trap_step_phase)*amount
     hit=max(0,1-(game.time-game.trap_hit_at)/.22)
     cx=WIDTH/2+math.sin(game.time*75)*hit*4
     return game.trap_x*TRAP_LATERAL,game.trap_progress*TRAP_LENGTH,eye,cx,400.0

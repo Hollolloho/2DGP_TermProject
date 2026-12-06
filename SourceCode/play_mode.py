@@ -228,7 +228,9 @@ class PlayMode:
                             self.game.puzzle.press(point)
                     self.puzzle_mouse_held = True
                 elif not self.puzzle_mouse_held:
-                    self.game.attack()
+                    contact = self.game.attack(self.movement_axes())
+                    if contact is not None:
+                        self.audio.play_slash(contact)
             elif event.type == p.SDL_MOUSEBUTTONUP and event.button.button == p.SDL_BUTTON_LEFT:
                 point = self.mouse_point(event.button)
                 if point is None:
@@ -277,13 +279,16 @@ class PlayMode:
         offset = PUZZLE_OFFSET_X if self.game.state == 'puzzle' and self.game.puzzle_tab == 'maze' else 0
         return point[0]-offset,point[1]
 
+    def movement_axes(self):
+        horizontal = int(p.SDLK_d in self.held)-int(p.SDLK_a in self.held)
+        vertical = int(p.SDLK_s in self.held)-int(p.SDLK_w in self.held)
+        if self.game.state in ('explore','path_room'):
+            return vertical, -horizontal
+        return horizontal, vertical
+
     def update(self, dt):
-        dx = int(p.SDLK_d in self.held)-int(p.SDLK_a in self.held)
-        dy = int(p.SDLK_s in self.held)-int(p.SDLK_w in self.held)
+        dx, dy = self.movement_axes()
         previous = self.game.state
-        if previous in ('explore','path_room'):
-            # 일반 미로에서는 W가 격자 -X 통로, D가 격자 -Y 통로 방향이다.
-            dx, dy = dy, -dx
         self.game.update(dt,dx,dy,bool(self.held & {p.SDLK_LSHIFT,p.SDLK_RSHIFT}))
         if self.game.state == 'path_room' and self.game.path_intro_open:
             self.held.clear()

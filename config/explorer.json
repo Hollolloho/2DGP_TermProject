@@ -1,0 +1,83 @@
+{
+  "base_atlas": "sprite/quarter/player_explorer_v1",
+  "gait": {
+    "walk": {
+      "cycle_distance_px": 48.36,
+      "contact_frames": {
+        "n": [
+          3,
+          11
+        ],
+        "ne": [
+          0,
+          4
+        ],
+        "e": [
+          1,
+          9
+        ],
+        "se": [
+          0,
+          4
+        ],
+        "s": [
+          0,
+          8
+        ],
+        "sw": [
+          0,
+          4
+        ],
+        "w": [
+          1,
+          9
+        ],
+        "nw": [
+          0,
+          4
+        ]
+      }
+    },
+    "run": {
+      "cycle_distance_px": 72.62,
+      "contact_frames": {
+        "ne": [
+          0,
+          4
+        ],
+        "se": [
+          0,
+          4
+        ],
+        "sw": [
+          0,
+          4
+        ],
+        "nw": [
+          0,
+          4
+        ]
+      }
+    }
+  },
+  "slash": {
+    "source_frames": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      11,
+      12
+    ],
+    "durations_ms": [
+      20,
+      38,
+      44,
+      52,
+      62,
+      82,
+      108
+    ]
+  }
+}

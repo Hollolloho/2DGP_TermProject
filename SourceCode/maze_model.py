@@ -404,7 +404,7 @@ class Game:
         self.trap_return = None
         self.trap_return_direction = self.player.direction
         self.trap_return_facing = self.player.screen_facing
-        self.trap_velocity = self.trap_side_velocity = self.trap_stride = 0.0
+        self.trap_velocity = self.trap_side_velocity = self.trap_stride = self.trap_step_phase = 0.0
         self.trap_hit_at = -10.0
         self.trap_entered_at = -10.0
         self.machine = Machine(model=self, states=['explore', 'puzzle', 'trap', 'path_room', 'shifting', 'clear', 'failed'],
@@ -808,17 +808,20 @@ class Game:
             return RUN_SPEED
         return self.presentation.data['movement']['run_tiles_per_second']*TILE_DISTANCE_PX
 
+    def face_direction(self, heading_x, heading_y):
+        # A screen-axis move ties two clips. Keep the current one if it fits.
+        alignment = [heading_x*x+heading_y*y for x, y in DIRECTIONS]
+        best = max(alignment)
+        if alignment[self.player.direction] < best:
+            self.player.direction = alignment.index(best)
+        sx, sy = project(heading_x, heading_y)
+        self.player.screen_facing = (('s' if sy > 1e-8 else 'n' if sy < -1e-8 else '')
+                                     + ('e' if sx > 1e-8 else 'w' if sx < -1e-8 else ''))
+
     def animate_movement(self, vx, vy, running=False, sprint_cost=0., *, facing_delta=None):
         if vx or vy:
             heading_x, heading_y = facing_delta if facing_delta is not None else (vx, vy)
-            # A screen-axis move ties two clips. Keep the current one if it fits.
-            alignment = [heading_x*x+heading_y*y for x, y in DIRECTIONS]
-            best = max(alignment)
-            if alignment[self.player.direction] < best:
-                self.player.direction = alignment.index(best)
-            sx, sy = project(heading_x, heading_y)
-            self.player.screen_facing = (('s' if sy > 1e-8 else 'n' if sy < -1e-8 else '')
-                                         + ('e' if sx > 1e-8 else 'w' if sx < -1e-8 else ''))
+            self.face_direction(heading_x, heading_y)
             distance = math.hypot(*project(vx, vy))
             self.player.gait_distance += distance
             name = self.locomotion_clip_name('run' if running else 'walk')
@@ -1171,7 +1174,7 @@ class Game:
         self.trap_return_direction = self.player.direction
         self.trap_return_facing = self.player.screen_facing
         self.trap_progress = self.trap_x = self.trap_cooldown = 0.0
-        self.trap_velocity = self.trap_side_velocity = self.trap_stride = 0.0
+        self.trap_velocity = self.trap_side_velocity = self.trap_stride = self.trap_step_phase = 0.0
         self.boulder_return_requested = self.boulder_exit_requested = False
         self.map_open = False
         self.attack_facing = self.attack_clip = None
@@ -1206,7 +1209,7 @@ class Game:
             self.boulder_exit_requested = True
 
     def update_boulder(self, dt, dx, dy, running):
-        """시간대 경계 뒤 Esc, 돌 충돌, F/자동 출구 순으로 결과를 확정한다."""
+        """시간대 경계 뒤 복귀 요청, 돌 충돌, F/자동 출구 순으로 결과를 확정한다."""
         returning, exiting = self.boulder_return_requested, self.boulder_exit_requested
         self.boulder_return_requested = self.boulder_exit_requested = False
         if returning:
@@ -1214,6 +1217,9 @@ class Game:
             return
         room = self.boulder_room
         previous_stride = room.stride
+        if self.presentation:
+            foot = self.presentation.data['audio']['footsteps']
+            room.walk_step_m, room.run_step_m = foot['boulder_walk_step_m'], foot['boulder_run_step_m']
         room.advance(dt, dx, -dy, float(running))
         moved = room.stride > previous_stride
         if moved and room.running:
@@ -1313,9 +1319,11 @@ class Game:
         clip = self.player_clips.get(self.attack_clip, {})
         return max(ATTACK_COOLDOWN, sum(clip.get('durations_ms', ())) / 1000)
 
-    def attack(self):
+    def attack(self, heading=(0, 0)):
         if self.state != 'explore' or self.map_open or self.attack_time < self.attack_cooldown:
             return
+        if any(heading):
+            self.face_direction(*heading)
         diagonal = DIAGONAL_FACINGS[self.player.direction]
         self.attack_facing = self.player.screen_facing or diagonal
         clip = 'attack-'+self.attack_facing
@@ -1323,15 +1331,17 @@ class Game:
         events = self.player_clips.get(self.attack_clip, {}).get('events', ())
         self.attack_hits_ms = tuple(event['at_ms'] for event in events if event['name'] == 'hit')
         if not self.attack_hits_ms:
-            self.attack_hits_ms = (DEFAULT_ATTACK_HIT_MS,)
+            self.attack_hits_ms = (DEFAULT_ATTACK_HIT_MS if self.player_clips else 0,)
         self.attack_time = 0
         self.player.swing()
+        # A contact at zero belongs to the input event, before either actor moves.
+        return self.hit_guard() if 0 in self.attack_hits_ms else False
 
     def hit_guard(self):
         gx, gy = self.guard_x-self.player.x, self.guard_y-self.player.y
         if (not self.guard_hp or math.hypot(gx, gy) > 1.8
                 or not self.clear_line_to(self.guard_x, self.guard_y)):
-            return
+            return False
         dx, dy = project(gx, gy)
         fx, fy = ATTACK_FORWARD[self.attack_facing]
         if dx*fx + dy*fy > 0:
@@ -1340,6 +1350,8 @@ class Game:
             if not self.guard_hp:
                 self.reset_guard()
             self.message('수호자 타격' if self.guard_hp else '수호자 처치')
+            return True
+        return False
 
     def reset_guard(self):
         self.guard_reset()
@@ -1515,6 +1527,8 @@ class Game:
             travelled = math.hypot((self.trap_x-old_x)*TRAP_LATERAL,
                                    (self.trap_progress-old_progress)*TRAP_LENGTH)
             self.trap_stride += travelled
+            foot = self.presentation.data['audio']['footsteps'] if self.presentation else {}
+            self.trap_step_phase += travelled / foot.get('corridor_stride_m', .94)
             if running and (dx or dy) and travelled>1e-8:
                 self.player.stamina -= sprint_cost
             self.trap_cooldown = max(0, self.trap_cooldown-dt)

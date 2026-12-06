@@ -22,17 +22,17 @@ class Presentation:
         wall_gain = brazier['wall_tint_gain']
         foot = audio['footsteps']
         cues = audio['cues']
-        cue_names = {'step','blade','confirm','opened','escape'}
+        cue_names = {'step','blade','confirm','opened','escape','swing','hit'}
         axes = {'north','south','east','west'}
         if not (isinstance(foot['files'],list) and foot['files'] and set(cues) == cue_names):
             raise ValueError('Invalid audio entries')
-        files = (*foot['files'],*(cue['file'] for cue in cues.values()))
-        volumes = (foot['volume'],*(cue['volume'] for cue in cues.values()))
+        files = (audio['music']['file'],*foot['files'],*(cue['file'] for cue in cues.values()))
+        volumes = (audio['music']['volume'],foot['volume'],*(cue['volume'] for cue in cues.values()))
         alphas = tuple(occlusion[key] for key in ('guardian_alpha','player_alpha','book_player_alpha'))
         if not (all(isinstance(file,str) and (self.root/file).is_file() for file in files)
                 and all(type(value) is int and 0 <= value <= 128 for value in volumes)
                 and isfinite(foot['corridor_stride_m']) and 0 < foot['corridor_stride_m']
-                and isfinite(foot['path_walk_min_interval_ms']) and foot['path_walk_min_interval_ms'] >= 0
+                and all(isfinite(foot[k]) and foot[k] > 0 for k in ('boulder_walk_step_m','boulder_run_step_m'))
                 and isfinite(run_speed) and 0 < walk_speed < run_speed
                 and 0 < brazier['flame_scale'] <= 1
                 and len(wall_gain) == 3 and all(0 < gain <= 2 for gain in wall_gain)

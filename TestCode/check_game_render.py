@@ -1,8 +1,6 @@
 """python -m SourceCode.main --smoke에서 실행하는 실제 SDL 입력·화면 검사."""
 import json
 import ctypes
-from bisect import bisect_right
-from itertools import accumulate
 from unittest.mock import patch
 import pico2d.pico2d as p
 from SourceCode.maze_model import DIRECTIONS, TRAP_LENGTH, Game, shortest_path
@@ -417,259 +415,155 @@ def run(app):
             app.held.clear()
             app.puzzle_mouse_held = False
 
-    def check_dagger_timeline(room):
-        view = app.view
-        commands = (('n', north, (-1, -1)), ('s', south, (1, 1)),
-                    ('w', west, (-1, 1)), ('e', east, (1, -1)),
-                    ('nw', (w,), (-1, 0)), ('ne', (d,), (0, -1)),
-                    ('sw', (a,), (0, 1)))
-        fx_starts = view.dagger_fx['frame_starts_ms']
-        assert fx_starts == [200, 217, 233, 250, 267, 283, 300, 317, 333, 350, 367, 383]
-        # 각 검격의 프레임 중앙과 타격 경계 전후를 검사한다.
-        strike_checks = {(start+end)/2: index for index, (start, end) in
-                         enumerate(zip(fx_starts, fx_starts[1:]+[400]))}
-        strike_checks.update({199: None, 200: 0, 232: 1, 233: 2, 234: 2, 400: None})
-        fx_checks = strike_checks | {ms+233: index for ms, index in strike_checks.items()}
-        hit_checks = (232, 233, 234, 465, 466, 467)
-        image = view.image
-        foot_x, foot_y = 180, 140
-        pivot_x, pivot_y = view.player_catalog['pivot']
-        calls = []
-
-        def record(name, rect, source, *args, **kwargs):
-            calls.append((name, rect, source))
-            image(name, rect, source, *args, **kwargs)
-
-        def tip_pixels(x, y):
-            rect = p.SDL_Rect(round(x)-4, round(y)-4, 9, 9)
-            pixels = (ctypes.c_ubyte*(rect.w*rect.h*4))()
-            assert p.SDL_RenderReadPixels(p.renderer, rect, p.SDL_PIXELFORMAT_RGBA32, pixels, rect.w*4) == 0
-            return bytes(pixels)
-
-        view.world_scale = 1
-        p.SDL_SetRenderTarget(p.renderer, view.logical)
-        view.image = record
-        try:
-            for facing, keys, (dx, dy) in commands:
-                room.player.x, room.player.y = 15.5, 11.5
-                room.guard, room.guard_hp = (15+dx, 11+dy), 3
-                room.attack_time = 10.
-                press(*keys, ticks=1)
-                click_attack()
-                assert room.attack_facing == facing and room.attack_clip == 'attack-'+facing
-                assert room.guard_hp == 3
-                body = room.player_clips[room.attack_clip]
-                fx = view.dagger_fx['clips'][facing]
-                durations = body['durations_ms']
-                body_starts = [0, *accumulate(durations[:-1])]
-                body_checks = {start+duration/2: i for i, (start, duration) in
-                               enumerate(zip(body_starts, durations))}
-                hits = [event for event in body['events'] if event['name'] == 'hit']
-                assert room.attack_hits_ms == (233, 466)
-                for hit in hits:
-                    ms, frame = hit['at_ms'], hit['frame']
-                    assert ms == body_starts[frame]
-                    body_checks.update({ms-1: frame-1, ms: frame, ms+1: frame})
-                for ms in sorted(body_checks.keys() | fx_checks.keys() | {400, 750}):
-                    remaining = ms/1000-room.attack_time
-                    ticks = ceil(remaining/.05)
-                    press(timesteps=[remaining/ticks]*ticks)
-                    if room.attack_time < ms/1000:
-                        press(timesteps=[ms/1000-room.attack_time])
-                    expected_hp = 3-sum(ms >= hit for hit in (233, 466))
-                    assert room.guard_hp == expected_hp, (facing, ms, room.guard_hp)
-                    if ms == 400:
-                        click_attack()
-                        assert isclose(room.attack_time, .4)
-                    if ms in body_checks:
-                        assert view.player_frame(room) == body['frames'][body_checks[ms]]['rect']
-                    if ms in fx_checks:
-                        calls.clear()
-                        view.clear()
-                        view.player(foot_x, foot_y, room)
-                        index = fx_checks[ms]
-                        if index is None:
-                            assert [item[0] for item in calls] == ['player']
-                        else:
-                            pos = 0 if fx['draw_layer'] == 'back' else 1
-                            assert len(calls) == 2 and calls[1-pos][0] == 'player'
-                            body_index = bisect_right(body_starts, ms)-1
-                            tip_x, tip_y = fx['tip_px'][body_index]
-                            anchor_x, anchor_y = fx['anchor_px'][index]
-                            tip_x, tip_y = foot_x-pivot_x+tip_x, foot_y-pivot_y+tip_y
-                            source = fx['frames'][index]['rect']
-                            expected = (tip_x-anchor_x, tip_y-anchor_y, *source[2:])
-                            name, destination, drawn_source = calls[pos]
-                            assert name == 'dagger-slash' and drawn_source == source
-                            assert all(isclose(actual, target, abs_tol=1e-9)
-                                       for actual, target in zip(destination, expected))
-                            if ms in hit_checks:
-                                with_effect = tip_pixels(tip_x, tip_y)
-                                view.clear()
-                                image(*calls[1-pos])
-                                assert with_effect != tip_pixels(tip_x, tip_y), (facing, 'occluded effect tip')
-                                # Moving attacks use the same tip, with legs underneath the masked upper body.
-                                room.player.walk_now()
-                                calls.clear()
-                                view.clear()
-                                view.player(foot_x, foot_y, room)
-                                assert len(calls) == 3
-                                assert calls[0 if pos == 0 else 2] == (name, destination, drawn_source)
-                                layers = [call for call in calls if call[0] == 'moving-attack']
-                                assert len(layers) == 2 and layers[1][2] == body['upper_layer_rects'][body_index]
-                                with_moving_effect = tip_pixels(tip_x, tip_y)
-                                view.clear()
-                                for layer in layers:
-                                    image(*layer)
-                                assert with_moving_effect != tip_pixels(tip_x, tip_y), (facing, 'occluded moving effect tip')
-                                room.player.rest()
-                click_attack()
-                assert room.attack_time == 0.
-        finally:
-            view.image = image
-            p.SDL_SetRenderTarget(p.renderer, None)
-        print('PASS: seven legacy attack directions, 233/466ms hits, tip-aligned effect pixels and draw layer.')
-
-    def check_southeast_attack(room):
-        view = app.view
-        room.player.x, room.player.y = 15.5, 11.5
-        room.guard, room.guard_hp = (16, 11), 3
-        room.attack_time = 10.
-        press(s, ticks=1)
-        press(ticks=1)
-        click_attack()
-        clip = room.player_clips['attack-se']
-        assert room.attack_clip == 'attack-se' and room.attack_hits_ms == (300,)
-        assert len(clip['frames']) == len(clip['upper_layer_rects']) == len(clip['torch_mounts']) == 63
-        ends = list(accumulate(clip['durations_ms']))
-        assert all(ms > 0 for ms in clip['durations_ms'])
-        assert [ends[i] for i in (5, 19, 22, 26, 31, 47, 62)] == [25, 215, 265, 300, 385, 620, 800]
-        assert clip['fps_nominal'] is None and clip['slash_in_frames']
-        assert view.player_pose(room) == (clip, 0)
-        # 한 셀마다 가운데 시점을 찍고 실제 타격·복귀 경계도 따로 넘는다.
-        probes = {(lo+hi)/2000: i for i, (lo, hi) in enumerate(zip([0]+ends, ends))}
-        probes.update({.299: 26, .3: 27, .301: 27, .75: bisect_right(ends, 750), .799: 62})
-        room.player.torch = True
-        try:
-            with patch.object(view, 'world_scale', 1), patch.object(view, 'image', wraps=view.image) as draw, \
-                    patch.object(view, 'effect') as effect:
-                for at, index in sorted(probes.items()):
-                    interval = at-room.attack_time
-                    steps = ceil(interval/.05)
-                    press(timesteps=[interval/steps]*steps)
-                    if room.attack_time < at:
-                        press(timesteps=[at-room.attack_time])
-                    assert view.player_pose(room) == (clip, index), (at, index)
-                    assert room.guard_hp == (3 if at < .3 else 2)
-                    draw.reset_mock()
-                    effect.reset_mock()
-                    view.player(180, 140, room)
-                    draw.assert_called_once_with(clip['body_texture'], (148, 86, 64, 64), clip['frames'][index]['rect'])
-                    ax, ay = clip['torch_mounts'][index]
-                    effect.assert_called_once_with('torch', 148+ax, 86+ay, room.time, .22)
-                    if at in (.299, .75, .799):
-                        click_attack()
-                        assert isclose(room.attack_time, at)
-                press(timesteps=[.8-room.attack_time])
-                assert view.player_pose(room) == (room.player_clips['idle-se'], 0)
-                click_attack()
-                assert room.attack_time == 0 and room.attack_clip == 'attack-se'
-                movements = (((s,), 'se', 'walk'), ((w,), 'nw', 'walk'),
-                             ((w, p.SDLK_LSHIFT), 'nw', 'sprint'), ((s, p.SDLK_LSHIFT), 'se', 'sprint'))
-                for keys, facing, state in movements:
-                    press(*keys, ticks=1)
-                    assert room.player.state == state and room.player.screen_facing == facing
-                    body, index = view.player_pose(room)
-                    assert body is clip and room.attack_facing == 'se'
-                    draw.reset_mock()
-                    view.player(180, 140, room)
-                    layers = [call.args for call in draw.call_args_list]
-                    leg_clip = clip['movement_legs']['walk' if state == 'walk' else 'run']
-                    leg_rects = leg_clip['leg_layer_rects']
-                    phase = room.player.gait_phase if facing == 'se' else (-room.player.gait_phase) % 1
-                    leg_index = int(phase*len(leg_rects)+1e-9) + leg_clip.get('phase_offset_frames', 0)
-                    expected = (leg_rects[leg_index % len(leg_rects)], clip['upper_layer_rects'][index])
-                    assert layers == [(clip['upper_layer_texture'], (148, 86, 64, 64), rect) for rect in expected]
-                    draw.reset_mock()
-                    view.player_silhouette(180, 140, room)
-                    assert [call.args for call in draw.call_args_list] == layers
-                    silhouette_alphas = {call.kwargs['alpha'] for call in draw.call_args_list}
-                    assert len(silhouette_alphas) == 1 and 0 < silhouette_alphas.pop() < 255
-        finally:
-            room.player.torch = False
-        print('PASS: SE 63 timing slots in 800ms, single 300ms hit, full recovery, moving layers, torch and silhouette.')
-
     def check_attack_render():
-        room = Game(g.seed, player_clips=app.view.player_catalog['clips'])
+        view = app.view
+        room = Game(g.seed, player_clips=view.player_catalog['clips'])
         room.grid = [[0]*len(row) for row in room.grid]
-        room.player.x, room.player.y = 15.5, 11.5
-        room.guard = (15, 12)
         room.update_guard = lambda _dt: None
         app.game = room
+        commands = [('n',north,-1,-1),('s',south,1,1),('w',west,-1,1),('e',east,1,-1),
+                    ('nw',(w,),-1,0),('se',(s,),1,0),('sw',(a,),0,1),('ne',(d,),0,-1)]
         try:
-            press(a, ticks=1)
-            click_attack()
-            clip = room.player_clips['attack-sw']
-            assert room.attack_facing == 'sw' and room.guard_hp == 3
-            assert app.view.player_frame(room) == clip['frames'][0]['rect']
-            press(d, ticks=1)
-            assert room.player.screen_facing == 'ne' and room.attack_facing == 'sw'
-            assert app.view.player_frame(room) == clip['frames'][0]['rect']
-            view = app.view
-            walk_sw = view.attack_leg_clips['walk-sw']
-            phase = (-room.player.gait_phase) % 1
-            leg_index = int(phase*len(walk_sw['frames'])+1e-9) % len(walk_sw['frames'])
-            calls = []
-            image, effect = view.image, view.effect
-            old_scale, view.world_scale = view.world_scale, 1
-            room.player.torch = True
-            guard = room.guard
-            room.guard = (1, 1)
-            try:
-                view.image = lambda name, dst, src: calls.append((name, dst, src))
-                view.effect = lambda name, x, y, time, scale: calls.append((name, (x, y), None))
-                view.player(180, 140, room)
-                mount = clip['torch_mounts'][0]
-                assert calls == [
-                    ('torch', (148+mount[0], 86+mount[1]), None),
-                    ('moving-attack', (148, 86, 64, 64), walk_sw['leg_layer_rects'][leg_index]),
-                    ('moving-attack', (148, 86, 64, 64), clip['upper_layer_rects'][0]),
-                ]
-                press(d, timesteps=[.05]*14+[.026])
-                assert room.attack_time >= .75 and room.player.screen_facing == 'ne'
-                assert room.guard_hp == 3
-                calls.clear()
-                view.player(180, 140, room)
-                walk, frame = view.locomotion_pose(room, 'walk')
-                assert walk is room.player_clips['walk-ne']
-                assert calls == [
-                    ('player-walk-ne', (148, 86, 64, 64), walk['frames'][frame]['rect']),
-                    ('torch', (148+walk['torch_mounts'][frame][0], 86+walk['torch_mounts'][frame][1]), None),
-                ]
-            finally:
-                room.player.torch = False
-                room.guard = guard
-                view.image, view.effect, view.world_scale = image, effect, old_scale
-            room.player.x, room.player.y = 15.5, 11.5
-            press(a, ticks=1)
-            click_attack()
-            hit = next(event for event in clip['events'] if event['name'] == 'hit')
-            before_hit = hit['at_ms']/1000-room.attack_time-.001
-            ticks = ceil(before_hit/.05)
-            press(timesteps=[before_hit/ticks]*ticks)
-            assert room.guard_hp == 3
-            press(timesteps=[.002])
-            assert room.guard_hp == 2
-            assert app.view.player_frame(room) == clip['frames'][hit['frame']]['rect']
-            check_dagger_timeline(room)
-            check_southeast_attack(room)
+            with patch.object(app.audio,'play_slash',wraps=app.audio.play_slash) as sound:
+                for facing, keys, dx, dy in commands:
+                    room.player.x,room.player.y = 15.5,11.5
+                    room.guard,room.guard_hp = (15+dx,11+dy),3
+                    room.attack_time = 10.
+                    press(*keys,ticks=1)
+                    press(ticks=1)
+                    sound.reset_mock()
+                    click_attack()
+                    click_attack()
+                    sound.assert_called_once_with(True)
+                    assert room.attack_facing == facing and room.attack_hits_ms == (0,)
+                    assert room.attack_time == 0 and room.guard_hp == 2
+                    clip = room.player_clips['attack-'+facing]
+                    assert view.player_pose(room) == (clip,0)
+                    room.player.torch = True
+                    with (patch.object(view,'world_scale',1),
+                          patch.object(view,'image',wraps=view.image) as draw,
+                          patch.object(view,'effect') as torch):
+                        for i, duration in enumerate(clip['durations_ms']):
+                            room.attack_time = (sum(clip['durations_ms'][:i])+duration/2)/1000
+                            assert view.player_pose(room) == (clip,i)
+                            draw.reset_mock()
+                            torch.reset_mock()
+                            view.player(180,140,room)
+                            rect = clip['frames'][i]['rect']
+                            draw.assert_any_call(clip.get('body_texture','player'),(148,86,64,64),rect)
+                            ax,ay = clip['torch_mounts'][i]
+                            torch.assert_called_once_with('torch',148+ax,86+ay,room.time,.22)
+                            slash = view.dagger_frame(room,180,140,clip,i)
+                            if slash:
+                                layer,dest,source = slash
+                                draw.assert_any_call('dagger-slash',dest,source)
+                                fx = view.dagger_fx['clips'][facing]
+                                index = next(k for k,r in enumerate(fx['frames']) if r['rect']==source)
+                                tip_x,tip_y = fx['tip_px'][clip['source_frames'][i]]
+                                ax,ay = fx['anchor_px'][index]
+                                assert isclose(dest[0],148+tip_x-ax,abs_tol=1e-8)
+                                assert isclose(dest[1],86+tip_y-ay,abs_tol=1e-8)
+                        room.attack_time = .025
+                        phase_before = room.player.gait_phase
+                        reverse_keys = next(keys for _,keys,x,y in commands if (x,y)==(-dx,-dy))
+                        for extra, state in [((), 'walk'),((p.SDLK_LSHIFT,), 'run')]:
+                            press(*reverse_keys,*extra,ticks=1)
+                            assert room.player.gait_phase != phase_before and room.attack_facing == facing
+                            assert room.player.screen_facing != facing
+                            body,index = view.player_pose(room)
+                            assert body is clip
+                            draw.reset_mock()
+                            view.player(180,140,room)
+                            if 'movement_legs' in clip:
+                                legs = clip['movement_legs'][state]
+                            else:
+                                legs = (view.attack_leg_clips.get(state+'-'+facing)
+                                        or view.attack_leg_clips['walk-'+facing])
+                            frames = legs['leg_layer_rects']
+                            foot = -int(room.player.gait_phase*len(frames)+1e-9)
+                            offset = legs.get('phase_offset_frames',int(state=='walk' and facing=='nw'))
+                            leg_rect = frames[(foot+offset)%len(frames)]
+                            for rect in (leg_rect,clip['upper_layer_rects'][index]):
+                                draw.assert_any_call(clip.get('upper_layer_texture','moving-attack'),(148,86,64,64),rect)
+                            draw.reset_mock()
+                            view.player_silhouette(180,140,room)
+                            assert [c.args[2] for c in draw.call_args_list] == [leg_rect,clip['upper_layer_rects'][index]]
+                    room.player.torch = False
+                    press(ticks=32)
+                    assert room.guard_hp == 2 and view.player_pose(room)[0] is room.player_clips[room.locomotion_clip_name('idle')]
+                    room.guard = (1,1)
+                    click_attack()
+                    sound.assert_called_with(False)
+                    room.guard = (15-dx,11-dy)
+                    press(ticks=32)
+                    assert room.guard_hp == 2, 'late entry into reach took damage'
+                room.player.x,room.player.y = 15.5,11.5
+                room.player.screen_facing = 'se'
+                room.guard = (14,11)
+                assert room.attack() is False
+                room.attack_time = 10
+                room.player.x,room.player.y = 15.8,11.5
+                room.guard_x,room.guard_y = 17.2,11.5
+                room.grid[11][16] = 1
+                assert room.attack() is False
+                room.map_open = True
+                room.attack_time = 10
+                assert room.attack() is None
             press(p.SDLK_r)
-            assert app.game is not room and app.game.attack_facing is None and app.game.attack_clip is None
-            assert app.game.guard_hp == 3
-            print('PASS: SDL NE movement during SW attack keeps SW upper body and torch, reverses SW gait, then resumes NE walk; hit and R verified.')
+            assert app.game is not room and app.game.attack_facing is None
+            print('PASS: all eight single slashes, immediate hit/miss audio, locked moving upper, stride, torch, FX, recovery and restart.')
         finally:
             app.game = g
             app.held.clear()
+
+    def check_footfall_sync():
+        room = Game(g.seed, player_clips=app.view.player_catalog['clips'], presentation=app.presentation)
+        room.grid = [[0]*len(row) for row in room.grid]
+        room.update_guard = lambda _dt: None
+        app.game = room
+        try:
+            with patch.object(app.audio,'play_footstep') as step_sound:
+                for hz in (30,60,120,144):
+                    for running in (False,True):
+                        state = 'run' if running else 'walk'
+                        for keys in (north,south,east,west,(w,),(a,),(s,),(d,)):
+                            room.player.x,room.player.y = 15.5,11.5
+                            room.phase_time,room.player.stamina = 0,100
+                            room.player.rest()
+                            app.audio.update(room)
+                            ticks = []
+                            for key in keys:
+                                inject_key(key)
+                            if running: inject_key(p.SDLK_LSHIFT)
+                            app.handle_events()
+                            for frame in range(round(hz*2.4)):
+                                before = step_sound.call_count
+                                app.update(1/hz)
+                                app.audio.update(room)
+                                if before == step_sound.call_count:
+                                    continue
+                                body,index = app.view.player_pose(room)
+                                assert body is room.player_clips[room.locomotion_clip_name(state)]
+                                assert body['body_texture'] == 'explorer-original'
+                                assert index in [e['frame'] for e in body['step_events']], (state,keys,hz,index)
+                                ticks.append(frame)
+                            assert len(ticks) >= 4
+                            interval = body['cycle_distance_px'] / (2*(room.run_speed if running else room.walk_speed))
+                            assert all(abs((b-a)/hz-interval) <= 1/hz+1e-8 for a,b in zip(ticks,ticks[1:]))
+                            for key in keys:
+                                inject_key(key,False)
+                            if running: inject_key(p.SDLK_LSHIFT,False)
+                            app.handle_events()
+                            previous = step_sound.call_count
+                            for _ in range(3):
+                                app.update(1/hz)
+                                app.audio.update(room)
+                            assert step_sound.call_count == previous
+                print('PASS: 64 original-atlas gait cases, sound on visible contact and silent stop.')
+        finally:
+            app.held.clear()
+            app.game = g
+            app.audio.update(g)
 
     def check_controls():
         room = Game(g.seed, player_clips=app.view.player_catalog['clips'])
@@ -852,14 +746,15 @@ def run(app):
             for (keys, sx, sy), facing, turn_keys, turn_facing in zip(commands, facings, turns, turn_facings):
                 walk_name, idle_name = f'walk-{facing}', f'idle-{facing}'
                 walk, idle = clips[walk_name], clips[idle_name]
-                assert walk['body_texture'] == f'player-{walk_name}'
-                assert idle['body_texture'] == f'player-{idle_name}'
-                assert len(walk['frames']) == 16
+                assert walk['body_texture'] == 'explorer-original'
+                assert idle['body_texture'] == 'explorer-original'
+                count = len(walk['frames'])
+                assert count == (16 if len(facing)==1 else 8)
                 period = walk['cycle_distance_px']/WALK_SPEED
-                assert isclose(walk['cycle_distance_px'], 28.754794, abs_tol=.001)
+                assert {e['frame'] for e in walk['step_events']} == {walk['phase_offset_frames'], (walk['phase_offset_frames']+count//2)%count}
                 offset = walk['phase_offset_frames']
                 entries = walk['idle_entry_frames']
-                entry_phase = min((((frame-offset) % 16)/16 for frame in entries),
+                entry_phase = min((((frame-offset) % count)/count for frame in entries),
                                   key=lambda phase: min(phase, 1-phase))
                 for schedule, times in walk_schedules.items():
                     reset()
@@ -872,7 +767,7 @@ def run(app):
                     for tick, dt in enumerate(times, start=1):
                         app.update(dt)
                         elapsed += dt
-                        index = (int((entry_phase+elapsed/period)*16+1e-9)+offset) % 16
+                        index = (int((entry_phase+elapsed/period)*count+1e-9)+offset) % count
                         assert room.locomotion_clip_name('walk') == walk_name
                         frame = view.player_frame(room)
                         assert frame == walk['frames'][index]['rect'], (walk_name, schedule, elapsed, index)
@@ -880,8 +775,8 @@ def run(app):
                         if schedule == '20 FPS' and tick == 4:
                             view.draw(room)
                     if schedule in ('60 FPS', '120 FPS'):
-                        assert len(seen) == 16
-                    assert elapsed > 3*period
+                        assert len(seen) == count
+                    assert elapsed > 2*period
                     assert isclose(actor.gait_distance, WALK_SPEED*elapsed, abs_tol=1e-8)
                     dx, dy = project(actor.x-15.5, actor.y-11.5)
                     assert isclose(dx, sx*WALK_SPEED*elapsed/hypot(sx, sy), abs_tol=1e-8)
@@ -896,12 +791,12 @@ def run(app):
                     press(*keys, timesteps=[.001])
                     press(ticks=1)
                     assert room.locomotion_clip_name('idle') == idle_name
-                    assert view.player_pose(room) == (idle, idle['still_frame'])
+                    assert view.player_pose(room) == (idle, idle.get('still_frame',0))
                     press(*keys, timesteps=[.001])
                     restarted, _ = view.player_pose(room)
                     assert restarted is walk
                     start = (actor.gait_phase-.001/period) % 1.
-                    assert any(abs((start-(entry-offset)/16+.5) % 1.-.5) <= .5/16+1e-8
+                    assert any(abs((start-(entry-offset)/count+.5) % 1.-.5) <= .5/count+1e-8
                                for entry in entries)
                 print(f'PASS: {walk_name} in {period:.3f}s, turns preserve phase and restart selects a passing pose.')
             print(f'PASS: 256 SDL speed cases (30/60/120 FPS + variable dt), max error {max_speed_error:.3g} px/s; straight wall stops, swept corners, narrow corridors and immediate release.')
@@ -1047,6 +942,9 @@ def run(app):
             def play(self):
                 self.calls += 1
 
+            def set_volume(self, volume):
+                self.volume = volume
+
         original_step, original_blade = app.audio.step, app.audio.blade
         step_sound, warning_sound = SoundCount(), SoundCount()
         app.audio.step, app.audio.blade = step_sound, warning_sound
@@ -1188,6 +1086,7 @@ def run(app):
     snapshot('01-directional-view.png')
     check_controls()
     check_attack_render()
+    check_footfall_sync()
     check_puzzle_approaches()
     check_puzzle_input()
     from .checks_gait import check_gait_view
@@ -1283,7 +1182,7 @@ def run(app):
         'sdl_walk_new_passage':True,'sdl_phase_map':True,'sdl_phase_trap_return':True,
         'sdl_closed_wall_blocks':True,'new_wall_hides_old_visibility_cache':True,
         'sdl_attack_direction_hit_and_restart':True,
-        'sdl_attack_233_466ms_double_hit_seven_directions':True,
-        'sdl_attack_se_300ms_single_hit_800ms_recovery':True,
+        'sdl_attack_instant_single_hit_eight_directions':True,
+        'sdl_attack_eight_direction_recovery_and_audio':True,
         'sdl_animated_dagger':True,
         'sdl_R_before_after_swap':True},indent=2),encoding='utf-8')

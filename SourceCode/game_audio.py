@@ -44,9 +44,6 @@ class Audio:
         self.footstep_samples = ()
         self.sample_paths = ()
         self.cue_paths = {}
-        foot = self.presentation.data['audio']['footsteps']
-        self.corridor_stride = foot['corridor_stride_m']
-        self.path_step_interval = foot['path_walk_min_interval_ms']/1000
         self.footstep_sample = 0
         self.step=self.blade=None
         self.previous_mode=None
@@ -55,9 +52,11 @@ class Audio:
         self.game = None
         self.warning_played = False
         self.walk_step_index = -1
-        self.last_path_step_at = -math.inf
         self.feedback_state = None
         self.confirm = self.opened = self.escape = None
+        self.swing = self.hit = None
+        self.music = self.music_path = None
+        self.music_started = self.music_paused = False
         self.roll = None
         self.roll_channel = -1
         if p.audio_on:
@@ -67,16 +66,19 @@ class Audio:
     def reload_settings(self):
         audio = self.presentation.data['audio']
         foot = audio['footsteps']
-        old_stride = self.corridor_stride
-        self.corridor_stride = foot['corridor_stride_m']
-        self.path_step_interval = foot['path_walk_min_interval_ms']/1000
-        if old_stride != self.corridor_stride and self.game is not None:
-            if self.previous_mode == ('trap','blade'):
-                self.step_index = int(self.game.trap_stride/self.corridor_stride)
-            elif self.previous_mode == ('trap','boulder') and self.game.boulder_room is not None:
-                self.walk_step_index = int(self.game.boulder_room.stride/self.corridor_stride)
         if not p.audio_on:
             return
+        music = audio['music']
+        if self.music_path != music['file']:
+            try:
+                track = p.load_music(str(self.root/music['file']))
+            except OSError:
+                pass
+            else:
+                self.stop_music()
+                self.music, self.music_path = track, music['file']
+        if self.music:
+            self.music.set_volume(music['volume'])
         paths = tuple(foot['files'])
         try:
             if paths != self.sample_paths:
@@ -97,6 +99,33 @@ class Audio:
                     pass
             if sample := getattr(self,name):
                 sample.set_volume(cue['volume'])
+
+    def play_slash(self, contact):
+        if self.swing:
+            self.swing.play()
+        if contact and self.hit:
+            self.hit.play()
+
+    def stop_music(self):
+        if self.music_started:
+            self.music.stop()
+        self.music_started = self.music_paused = False
+
+    def update_music(self, state):
+        if not self.music:
+            return
+        if state in ('clear', 'failed'):
+            self.stop_music()
+        elif state in ('explore', 'puzzle', 'shifting'):
+            if not self.music_started:
+                self.music.repeat_play()
+                self.music_started = True
+            elif self.music_paused:
+                self.music.resume()
+            self.music_paused = False
+        elif self.music_started and not self.music_paused:
+            self.music.pause()
+            self.music_paused = True
 
     def stop_rolling(self):
         if self.roll_channel >= 0:
@@ -160,9 +189,8 @@ class Audio:
         mode = game.state, kind
         changed = self.previous_mode != mode
         if changed:
-            self.step_index = int(game.trap_stride/self.corridor_stride) if kind == 'blade' else -1
+            self.step_index = int(game.trap_step_phase) if kind == 'blade' else -1
             self.whoosh_index = -1
-            self.last_path_step_at = -math.inf
         if not game.phase_warning:
             self.warning_played = False
         if game.phase_warning and not self.warning_played:
@@ -173,6 +201,7 @@ class Audio:
         if game.state == 'shifting' and changed and self.step:
             self.step.play()
         self.previous_mode = mode
+        self.update_music(game.state)
         self.update_feedback(game)
         self.update_rolling(game, kind)
         index = -1
@@ -180,16 +209,13 @@ class Audio:
         if game.state == 'explore' or in_path_room:
             index = game.player.foot_contacts
         elif kind == 'boulder' and game.boulder_room is not None:
-            index = int(game.boulder_room.stride/self.corridor_stride)
-        if not changed and index > self.walk_step_index and (
-                not in_path_room or game.time-self.last_path_step_at >= self.path_step_interval):
+            index = int(game.boulder_room.step_phase)
+        if not changed and index > self.walk_step_index:
             self.play_footstep()
-            if in_path_room:
-                self.last_path_step_at = game.time
         self.walk_step_index = index
         if kind != 'blade':
             return
-        index=int(game.trap_stride/self.corridor_stride)
+        index=int(game.trap_step_phase)
         if index > self.step_index:
             self.play_footstep()
         self.step_index=index
@@ -200,6 +226,8 @@ class Audio:
             if self.blade: self.blade.play()
 
     def close(self):
+        self.stop_music()
+        self.music = self.swing = self.hit = None
         self.stop_rolling()
         self.roll = None
         self.step=self.blade=None

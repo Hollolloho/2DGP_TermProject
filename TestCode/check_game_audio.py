@@ -1,7 +1,7 @@
 """방 종류 전환·발걸음·칼날 근접음과 공통 시간대 예고음의 재생 호출 검사."""
 from pathlib import Path
 import math
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 import pico2d.pico2d as p
 from SourceCode.game_audio import Audio
@@ -29,7 +29,7 @@ def run():
     assert game.state == 'trap' and game.trap_kind == 'blade'
     audio.update(game)
     assert step.calls == shared_sample.calls == 0
-    game.trap_stride = .63
+    game.trap_step_phase = 1.01
     game.trap_progress = TRAP_PLANES[0]
     for _ in range(4):
         audio.update(game)
@@ -38,11 +38,11 @@ def run():
 
     # 방 연결 전에도 같은 Game의 종류 메타데이터를 바꿔 오디오 경계를 검사한다.
     game.trap_kind = 'boulder'
-    game.trap_stride = 10.
+    game.trap_step_phase = 10.
     audio.update(game)
     assert audio.step_index == audio.whoosh_index == -1
     for index, plane in enumerate(TRAP_PLANES):
-        game.trap_progress, game.trap_stride = plane, 20.+index
+        game.trap_progress, game.trap_step_phase = plane, 20.+index
         audio.update(game)
     assert step.calls == shared_sample.calls == 1, 'boulder emitted blade/stride sounds'
 
@@ -53,12 +53,12 @@ def run():
     assert shared_sample.calls == 2 and audio.whoosh_index == -1
     assert step.calls == 1
     game.trap_kind = 'blade'
-    game.trap_progress, game.trap_stride = TRAP_PLANES[0], 30.
+    game.trap_progress, game.trap_step_phase = TRAP_PLANES[0], 30.
     for _ in range(4):
         audio.update(game)
     assert shared_sample.calls == 3, 'blade re-entry must reset proximity, not replay phase warning'
-    assert step.calls == 1 and audio.step_index == int(30./.62)
-    game.trap_stride += .63
+    assert step.calls == 1 and audio.step_index == 30
+    game.trap_step_phase += 1.01
     game.trap_progress = TRAP_PLANES[2]
     audio.update(game)
     assert step.calls == 2 and shared_sample.calls == 4
@@ -97,9 +97,17 @@ def run():
     assert fresh.trap_kind == 'blade', 'normal A entry must select blade after a different room'
     audio.update(fresh)
     assert step.calls == 3 and shared_sample.calls == 7
+    audio.swing, audio.hit = SoundCount(), SoundCount()
+    audio.play_slash(False)
+    audio.play_slash(True)
+    assert audio.swing.calls == 2 and audio.hit.calls == 1
+    audio.music = Mock()
+    for state in ('explore','explore','puzzle','shifting','trap','trap','path_room','explore','clear','clear'):
+        audio.update_music(state)
+    assert audio.music.mock_calls == [call.repeat_play(),call.pause(),call.resume(),call.stop()]
     audio.close()
     fresh.trap_progress = TRAP_PLANES[1]
-    fresh.trap_stride = 10.
+    fresh.trap_step_phase = 10.
     audio.update(fresh)
     assert audio.step is audio.blade is None
     print('PASS: repeated warnings, shifting sound, new game, normal A entry and muted audio preserve event boundaries.')
@@ -168,7 +176,7 @@ def run():
     fresh.player.x,fresh.player.y = fresh.boulder_entry[0]+.5,fresh.boulder_entry[1]+.5
     fresh.interact()
     audio.update(fresh)
-    fresh.boulder_room.stride = .63
+    fresh.boulder_room.step_phase = 1.01
     for _ in range(3):audio.update(fresh)
     assert audio.step.calls == 5
     assert audio.confirm.calls == 2 and audio.opened.calls == 3 and audio.escape.calls == 1

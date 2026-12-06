@@ -7,7 +7,7 @@ import struct
 import time
 
 from BoulderPractice.boulder_volume import Boulder, normalize, sloped_rolled_pose, stone_mesh
-from .first_person import view_axes
+from .first_person import step_lift, view_axes
 from .six_lane_trap import (
     BEVEL_DEPTH, HALF_WIDTH, LANE_COUNT, LANE_DEPTH, LANE_START, LENGTH,
     RADIUS, ROLL_LIMIT, connection_width, row_height,
@@ -148,7 +148,7 @@ class SixLaneView:
     def camera(self, room):
         eye = room.floor_height(room.x, room.z)+1.55
         speed = min(1., math.hypot(room.vx, room.vz)/4.7)
-        eye += math.sin(room.stride*7)*.012*speed
+        eye += step_lift(room.step_phase)*speed
         return room.x, room.z, eye, self.w/2, self.h*.43
 
     @staticmethod

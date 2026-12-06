@@ -48,7 +48,7 @@ PLAYER_ACTIONS_DIR = PLAYER_ATLAS_DIR.parent/'player_explorer_actions_v1'
 
 
 class View:
-    def __init__(self, root, *, approved_locomotion=True, course_entrances=False, presentation=None):
+    def __init__(self, root, *, course_entrances=False, presentation=None):
         self.root = Path(root)
         self.presentation = Presentation(root) if presentation is None else presentation
         self.course_entrances = course_entrances
@@ -70,11 +70,10 @@ class View:
         if layer_image := self.player_catalog.get('moving_attack_image'):
             self.images['moving-attack'] = self.load(player/layer_image, pixel=True)
         self.attack_leg_clips = self.player_catalog['clips'].copy()
-        if approved_locomotion:
-            self.load_player_locomotion(player.parent)
-            self.load_player_actions()
-            for pack in self.player_catalog.get('attack_packs', ()):
-                self.load_player_action_pack(player/pack)
+        player_settings = json.loads((self.root/'config/explorer.json').read_text(encoding='utf-8'))
+        self.load_original_explorer(player_settings)
+        self.load_player_actions()
+        self.load_single_slashes(player_settings['slash'])
         for name, folder in (('terrain', 'terrain_v1'), ('props', 'props_v1'),
                              ('guardian', 'guardian_motion_v1'), ('shortcuts', 'shortcuts_v1')):
             directory = Path('sprite/quarter')/folder
@@ -140,22 +139,29 @@ class View:
         self.mode_game = None
         self.mode_fade_strength = 1.
 
-    def load_player_locomotion(self, directory):
-        for facing, pack in self.player_catalog.get('locomotion_packs', {}).items():
-            for action in ('idle', 'walk'):
-                folder = directory/pack[action]
-                data = json.loads((self.root/folder/f'{action}.json').read_text(encoding='utf-8'))
-                if any(data[key] != self.player_catalog[key] for key in ('pivot', 'frame_size')):
-                    raise ValueError(f'{folder}/{action}.json has incompatible player geometry')
-                name = f'{action}-{facing}'
-                texture = f'player-{name}'
-                self.images[texture] = self.load(folder/data['image'], pixel=True)
-                clip = data['clips'][name]
-                clip['body_texture'] = texture
-                clip['torch_mounts'] = [pack['torch_mount']]*len(clip['frames'])
-                if action == 'walk' and 'idle_entry_frames' in pack:
-                    clip['idle_entry_frames'] = pack['idle_entry_frames']
-                self.player_catalog['clips'][name] = clip
+    def load_original_explorer(self, settings):
+        folder = Path(settings['base_atlas'])
+        original = json.loads((self.root/folder/'explorer.json').read_text(encoding='utf-8'))
+        if any(original[key] != self.player_catalog[key] for key in ('pivot', 'frame_size')):
+            raise ValueError('Incompatible explorer atlas')
+        self.images['explorer-original'] = self.load(folder/original['image'], pixel=True)
+        for name, source in original['clips'].items():
+            state, facing = name.split('-')
+            if state == 'attack':
+                continue
+            clip = self.player_catalog['clips'][name]
+            clip.update(frames=source['frames'], body_texture='explorer-original')
+            if state in settings['gait']:
+                gait = settings['gait'][state]
+                first, second = gait['contact_frames'][facing]
+                count = len(clip['frames'])
+                if not (0 <= first < second < count and second-first == count//2
+                        and gait['cycle_distance_px'] > 0):
+                    raise ValueError(f'Invalid foot contacts for {name}')
+                clip.update(cycle_distance_px=gait['cycle_distance_px'],
+                            phase_offset_frames=first,
+                            step_events=[{'frame':first}, {'frame':second}],
+                            idle_entry_frames=[(first+count//4)%count, (second+count//4)%count])
 
     def load_player_actions(self):
         path = self.root/PLAYER_ACTIONS_DIR/'catalog.json'
@@ -165,6 +171,23 @@ class View:
         self.load_player_action_pack(PLAYER_ACTIONS_DIR, data)
         for pack in data.get('packs', ()):
             self.load_player_action_pack(PLAYER_ACTIONS_DIR/pack)
+
+    def load_single_slashes(self, take):
+        # Retain the original standing, moving and torch art. Only the playback changes.
+        clips = self.player_catalog['clips']
+        for facing in ATTACK_FORWARD:
+            key = 'attack-'+facing
+            source = clips[key]
+            frames, durations = take['source_frames'], take['durations_ms']
+            if not frames or len(frames) != len(durations) or any(ms <= 0 for ms in durations):
+                raise ValueError(f'Invalid single slash timing for {facing}')
+            clip = source.copy()
+            for field in ('frames', 'upper_layer_rects', 'torch_mounts', 'visual_root_offsets'):
+                if field in source:
+                    clip[field] = [source[field][i] for i in frames]
+            clip.update(durations_ms=durations, frame_ends_ms=tuple(accumulate(durations)),
+                        source_frames=frames, events=[{'name':'hit','at_ms':0,'frame':0}])
+            clips[key] = clip
 
     def load_player_action_pack(self, directory, data=None):
         if data is None:
@@ -351,7 +374,8 @@ class View:
         rect = clip['frames'][index]['rect']
         scale = self.world_scale
         # Follow the dagger pose currently shown in the body atlas, including the recovery.
-        tip_x, tip_y = clip['tip_px'][attack_index]
+        source_index = body['source_frames'][attack_index] if 'source_frames' in body else attack_index
+        tip_x, tip_y = clip['tip_px'][source_index]
         px, py = self.player_catalog['pivot']
         anchor_x, anchor_y = clip['anchor_px'][index]
         dst = (x+(tip_x-px-anchor_x)*scale, y+(tip_y-py-anchor_y)*scale,
@@ -423,11 +447,12 @@ class View:
         frames = clip['leg_layer_rects']
         ax, ay = ATTACK_FORWARD[facing]
         mx, my = ATTACK_FORWARD.get(game.player.screen_facing, (ax, ay))
-        phase = game.player.gait_phase
+        # Use the same frame boundary in either playback direction.
+        tick = int(game.player.gait_phase*len(frames)+1e-9)
         # Undo the screen's 2:1 ground projection before testing direction.
         if ax*mx/HALF_TILE_W**2 + ay*my/HALF_TILE_H**2 < 0:
-            phase = (-phase) % 1
-        index = int(phase*len(frames)+1e-9) + clip.get('phase_offset_frames', int(name == 'walk-nw'))
+            tick = -tick
+        index = tick + clip.get('phase_offset_frames', int(name == 'walk-nw'))
         return frames[index % len(frames)]
 
     def guardian_pose(self, game):
