@@ -1,5 +1,13 @@
 # 초보자를 위한 미로 탈출 안내서
 
+## Windows에서 바로 플레이
+
+**[Windows 64비트용 게임 ZIP 다운로드](https://github.com/Hollolloho/2DGP_TermProject/releases/download/windows-2026-12-08/2DGP_TermProject-main-7c60e32-Windows-x64.zip)** · [최신 릴리스 보기](https://github.com/Hollolloho/2DGP_TermProject/releases/latest)
+
+ZIP을 모두 압축 해제한 뒤 `MazeEscape.exe`를 실행한다. 돌 추격 무적 연습은 같은 폴더의 `BoulderPractice.exe`로 실행한다. Python은 별도로 설치할 필요가 없다.
+
+## 프로젝트 자료
+
 - **3차 발표** · [게임 소개 PDF](<2026_2DGP_3차발표_게임소개.pdf>) · [발표 영상](<Docs/2dgp_3차발표.mp4>)
 - [게임 기획서](Docs/PRD.md)
 - [교체 에셋 제작 목록](Docs/ASSET_TASKS.md)
@@ -17,7 +25,7 @@
 
 일반 미로는 캐릭터의 방향과 관계없이 플레이어 주변을 원형으로 밝힌다. 격자 기준 반경은 기본 5.5칸이며, 횃불을 얻으면 7칸으로 늘어난다. 벽은 뒤쪽 시야를 가리고, 새로 보이는 지형은 약 0.2초에 걸쳐 밝아진다. 현재 시간대에서 전에 확인한 지형은 어둡게 남는다.
 
-## 실행
+## 소스에서 실행
 
 저장소 루트에서 실행한다. Python과 `requirements.txt`의 pico2d·transitions가 필요하다. 본게임 HUD는 저장소에 포함된 SUIT·Noto Serif KR·Pretendard를 사용한다. Windows 타이틀과 독립 돌 연습은 시스템 글꼴을 사용한다.
 
