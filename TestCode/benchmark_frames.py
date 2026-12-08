@@ -44,7 +44,6 @@ def main():
     from SourceCode.six_lane_trap import SixLaneTrap
     from SourceCode.title_menu import show_title_menu
     from SourceCode.game_framework import show_school_credit
-    from BoulderPractice.boulder_practice import View as PracticeView, Practice
     root = Path(__file__).resolve().parents[1]
     sizes = [tuple(map(int,size.split('x'))) for size in args.sizes.split(',')]
     create = p.SDL_CreateWindow
@@ -64,7 +63,7 @@ def main():
         report['desktop_mode']=[display.w,display.h,display.refresh_rate]
     report['internal_display']=[1280,800]
     pacer=FramePacer()
-    mode=None;practice_view=None
+    mode=None
     with TemporaryDirectory(prefix='frame-benchmark-') as output:
         try:
             startup=time.perf_counter()
@@ -76,13 +75,13 @@ def main():
                 mode.release_input();g.player.torch=True;g.ui_time=10.
                 g.update_visibility()
                 return g
-            def sample(name,render,update=lambda:None,events=lambda:None,*,audio=True):
+            def sample(name,render,update=lambda:None,events=lambda:None):
                 if args.scenes and name.split('/')[-1] not in args.scenes.split(','):
                     return
                 draw=[];whole=[];paced=[];first_frame=None
                 for frame in range(args.samples+8):
                     begin=time.perf_counter();events();update()
-                    if audio:mode.audio.update(mode.game)
+                    mode.audio.update(mode.game)
                     started=time.perf_counter();render();p.SDL_RenderPresent(p.renderer)
                     end=time.perf_counter()
                     if frame == 0:first_frame=(end-begin)*1000
@@ -150,14 +149,6 @@ def main():
                     if prefix+name in report['results']:
                         report['results'][prefix+name]['visible_stones']=len(mode.view.boulder_scene.visible_stones)
                         report['results'][prefix+name]['triangles']=mode.view.boulder_scene.last_triangles
-                practice_view=PracticeView(p,width,height)
-                for name,back in (('practice_front',False),('practice_rock',True),('practice_roll',True)):
-                    g=Practice();g.release();g.time=9.;g.z=12.;g.ball_z=5.;g.ball_distance=8.
-                    g.ball_speed=3.7;g.yaw=math.pi if back else 0.
-                    sample(prefix+name,lambda:practice_view.draw(g),
-                           (lambda:g.update(1/144)) if name=='practice_roll' else (lambda:None),audio=False)
-                practice_view.close();practice_view=None
-
                 # Sample the real title/help/credit loops, retaining their pacing.
                 for name in ('title','help','credit'):
                     if args.scenes and name not in args.scenes.split(','):
@@ -201,7 +192,6 @@ def main():
             if args.output:
                 args.output.write_text(json.dumps(report,indent=2),encoding='utf-8')
         finally:
-            if practice_view:practice_view.close()
             if mode:mode.finish()
             p.close_canvas()
 

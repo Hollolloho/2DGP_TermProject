@@ -149,16 +149,12 @@ def run(require_complete=False):
     room_dir = ROOT/'sprite/traps/boulder_room_v2'
     if (room_dir/'catalog.json').is_file():
         room = json.loads((room_dir/'catalog.json').read_text(encoding='utf-8'))
-        for group, names in (('props', ('fallen_column','rubble')), ('exits', ('narrow','wide'))):
-            assert len({entry['image'] for entry in room[group].values()}) == 1
-            for name in names:
-                entry = room[group][name]
-                frame_check(png_size(room_dir/entry['image']), entry['rect_top_left'], entry['pivot'])
-                assert len(entry['world_frame_size_metres']) == 2
-                assert all(n > 0 for n in entry['world_frame_size_metres'])
-                if group == 'exits':
-                    left, top, right, bottom = entry['opening_uv']
-                    assert 0 <= left < right <= 1 and 0 <= top < bottom <= 1
+        exit_frame = room['exits']['wide']
+        frame_check(png_size(room_dir/exit_frame['image']), exit_frame['rect_top_left'], exit_frame['pivot'])
+        size = exit_frame['world_frame_size_metres']
+        assert len(size) == 2 and all(n > 0 for n in size)
+        left, top, right, bottom = exit_frame['opening_uv']
+        assert 0 <= left < right <= 1 and 0 <= top < bottom <= 1
         ready.append('boulder_room_v2')
     else:
         pending.append('boulder_room_v2')

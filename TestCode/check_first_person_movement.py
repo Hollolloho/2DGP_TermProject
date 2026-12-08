@@ -1,37 +1,29 @@
-"""Exercise all three playable models in metres, independent of frame drawing."""
+"""Exercise both trap rooms in metres, independent of frame drawing."""
 import math
 
-from BoulderPractice.boulder_practice import Practice
 from SourceCode.maze_model import Game, TRAP_LATERAL, TRAP_LENGTH
 
 
 
 def check_room(kind):
-    standalone = kind == 'practice'
     blade = kind == 'blade'
-    game = Practice() if standalone else Game(117)
+    game = Game(117)
     speed = 1.8 if blade else 2.55
     dt = .01
 
+    game.player.x,game.player.y = (v+.5 for v in (game.trap_cell if blade else game.boulder_entry))
+    game.interact()
+    assert game.trap_kind == kind
+    room = game.boulder_room
+
     def reset():
-        if standalone:
-            game.reset()
-            game.z = 1.4
+        if blade:
+            game.return_from_trap()
+            game._enter_trap('blade')
+            game.trap_progress = 1.4/TRAP_LENGTH
         else:
-            if blade:
-                game.return_from_trap()
-                game._enter_trap('blade')
-                game.trap_progress = 1.4/TRAP_LENGTH
-            else:
-                game.boulder_room.reset()
-                game.boulder_room.z = 1.4
-
-    if not standalone:
-        game.player.x,game.player.y = (v+.5 for v in (game.trap_cell if blade else game.boulder_entry))
-        game.interact()
-        assert game.trap_kind == kind
-
-    room = game if standalone else game.boulder_room
+            room.reset()
+            room.z = 1.4
 
     def look(degrees):
         if blade:
@@ -45,7 +37,7 @@ def check_room(kind):
         return room.x,room.z
 
     def tick(right,forward):
-        game.update(dt,right,forward if standalone else -forward)
+        game.update(dt,right,-forward)
 
     def assert_vector(actual,expected):
         assert math.dist(actual,expected)<1e-8,(kind,actual,expected)
@@ -81,5 +73,5 @@ def check_room(kind):
 
 
 if __name__ == '__main__':
-    for room_kind in ('blade','boulder','practice'):
+    for room_kind in ('blade','boulder'):
         check_room(room_kind)

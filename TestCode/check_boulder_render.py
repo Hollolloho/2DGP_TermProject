@@ -302,7 +302,7 @@ def check_course(app):
         assert not game.map_open and app.running
     finally:
         app.audio.blade = original_blade
-    print('PASS: real SDL spawn route -> C warning/map -> F -> .5s wait + walking/pause and mouse look -> front F -> D; shared HUD/target/fade, no sprint/contact/practice HUD or blade sound.')
+    print('PASS: real SDL spawn route -> C warning/map -> F -> .5s wait + walking/pause and mouse look -> front F -> D; shared HUD/target/fade, no sprint, contact or blade sound.')
 
 
 def check_movement_audio(app):

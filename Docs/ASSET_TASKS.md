@@ -2,7 +2,7 @@
 
 2026-11-25 기준, `main 8419529` 위 `feature/gameplay-restore-expansion` 미커밋 작업본과 [PRD](PRD.md)를 대조한다. 여섯 줄 돌방·함정 숏컷의 코딩 모델·SDL 자동 검사와 총괄 독립 모델·프레임 확인은 통과 보고되었다. 에셋 제작·교체는 보류 상태다.
 
-일반 미로와 두 문양 석판 방은 쿼터뷰를 사용한다. 칼날방·본게임 여섯 줄 교차 돌방·독립 후방 추격 연습은 공용 석재·돌 재질을 투영한 1인칭 화면을 사용하며, 마우스 수평 360° 시선과 시선 기준 WASD를 적용한다. Q 후방 보기는 제거했다. 이번 작업은 셀·아이콘·캐릭터 시트를 교체하거나 새 무기·외형을 확정하지 않는다.
+일반 미로와 두 문양 석판 방은 쿼터뷰를 사용한다. 칼날방과 여섯 줄 교차 돌방은 공용 석재·돌 재질을 투영한 1인칭 화면을 사용하며, 마우스 수평 360° 시선과 시선 기준 WASD를 적용한다. Q 후방 보기는 제거했다. 이번 작업은 셀·아이콘·캐릭터 시트를 교체하거나 새 무기·외형을 확정하지 않는다.
 
 ## 게임 연결 상태
 
@@ -17,8 +17,7 @@
 | 마우스 미로 | `sprite/ui/stone_maze/puzzle-frame.png`, 공용 벽·바닥 재질 | 13×9 미로·경유지 1→2→3, 금빛 경로와 국소 문 미리보기. 완료 후 다음 시간대 예약 개방 |
 | 두 문양 석판 방 | 공용 석재·기존 문/바닥 프레임, 화면 코드 | 4×4 바닥·직선 3개/모퉁이 6개·두 문양. 드래그/R 회전 후 직접 걸어 반대편 통과하며 시간대 예약 없음 |
 | 경로 선택 | `sprite/ui/stone_maze/puzzle-frame.png`, 공용 석재 표면 | `1번 통로`·`2번 통로` 카드에 실제 거리·기준 노출 수 표시. 다음 시간대 선택 문만 개방하며 조건에 맞는 후보가 없으면 생략 |
-| 본게임 교차 돌방 | `SourceCode/six_lane_trap.py`, `SourceCode/six_lane_view.py`, 공용 석재·돌 재질 | 여섯 경사로·홀수 좌→우/짝수 우→좌 돌 굴림·중앙 횡단·정면 출구. 별도 후방 추격 모델과 구분. 모델·SDL 연결 검사 통과 보고 |
-| 독립 후방 추격 연습 | `sprite/traps/boulder_room_v2/obstacles.png`, `exits.png`, `catalog.json` | 별도 무적 연습의 쓰러진 기둥·돌무더기, 좁은/넓은 측면 출구. 본게임 여섯 줄 구조와 구분 |
+| 본게임 교차 돌방 | `SourceCode/six_lane_trap.py`, `SourceCode/six_lane_view.py`, 공용 석재·돌 재질 | 여섯 경사로·홀수 좌→우/짝수 우→좌 돌 굴림·중앙 횡단·정면 출구. 모델·SDL 연결 검사 통과 보고 |
 
 퍼즐 3종의 현재 화면은 기존 에셋·그리기 코드를 사용한다. 수호자의 걷기·공격·피격 전용 애니메이션, 플레이어 회피와 엔딩 애니메이션은 후속 범위다. 함정의 역할은 길 단축이며 보상 지급·보상 기록을 위한 신규 에셋을 제작하지 않는다.
 
@@ -67,14 +66,9 @@
 - 프레임 64×64, pivot (32,54). 새 플레이어 옆에서 같은 지면에 서게 한다.
 - 현재 한 종류를 운용하며 추적·공격 방향을 이 네 자세로 표시한다. `!` 예고와 체력 막대는 화면 코드에서 그린다.
 
-### 5. 돌방 장애물·출구
+### 5. 교차 돌방 정면 출구
 
-- 이 묶음은 독립 후방 추격 연습의 1인칭 복도용이다. 본게임 여섯 줄 경사로·정면 출구와 구분한다. 기존 벽·바닥 재질과 회전 돌의 색감에 맞춘다.
-- `catalog.json`의 `props`에 `fallen_column`, `rubble`, `exits`에 `narrow`, `wide`를 둔다.
-- 각 항목: `image`, `rect_top_left`, `pivot`, `world_frame_size_metres`. 출구는 여기에 `opening_uv: [left,top,right,bottom]`을 넣어 실제 투명 개구부를 명시한다. UV는 해당 프레임 안의 0~1 값이다.
-- 장애물 프레임은 1024×512다. 기둥은 1.28×0.64m, 돌무더기는 1.164×0.582m로 표시한다. 바닥 접점과 투명 여백을 카탈로그에 기록한다.
-- 출구 프레임은 768×1024이고 1.67×2.23m로 표시한다. 좁은/넓은 출구의 투명 개구부를 통해 안쪽 통로를 그린다.
-- 충돌·이동·출구 조건은 기존 모델을 유지한다. 제작 편의를 위해 게임 규칙을 바꾸지 않는다.
+- 일반 미로의 돌방은 `sprite/traps/boulder_room_v2/catalog.json`의 `exits.wide` 프레임을 사용한다. 검수 코스는 전용 출구 이미지를 사용한다.
 
 ## 플레이어와 재사용 에셋
 
@@ -82,7 +76,7 @@
 - `sprite/quarter/player_explorer_v1`은 기존 플레이어 제작 자료로 보관한다. 게임은 `player_explorer_attack_v2` 시트를 읽는다.
 - `sprite/wall/materials/base_a.png`, `sprite/surfaces/materials/floor_flagstone.png`, `sprite/surfaces/materials/ceiling_damp.png`는 1인칭 벽·바닥·천장 재질이다. 벽과 바닥은 마우스 미로 타일에도 사용한다.
 - `sprite/traps/iron_blade.png`: 칼날.
-- `sprite/traps/boulder_volume_v2/stone_material.png`, [`BoulderPractice/boulder_volume.py`](../BoulderPractice/boulder_volume.py): 회전 돌 재질·표현.
+- `sprite/traps/boulder_volume_v2/stone_material.png`, [`SourceCode/boulder_volume.py`](../SourceCode/boulder_volume.py): 회전 돌 재질·표현.
 - `sprite/traps/boulder_chase_v1/dust.png`, 해당 `catalog.json`의 `dust`: 먼지 전용.
 - `sprite/topdown/effects/torch.png`와 `torch.json`은 벽 횃불과 플레이어 가방의 불꽃이다. 8방향 검격은 `sprite/quarter/effects/dagger-slash.png`와 `dagger-slash.json`을 사용한다. 검격 출처는 [CREDITS.txt](../sprite/quarter/effects/CREDITS.txt), PIXELFX 라이선스는 [PIXELFX_LICENSE.txt](../sprite/topdown/PIXELFX_LICENSE.txt)에 있다.
 - `sound/stone_step.wav`, `sound/blade_pass.wav`는 칼날방 효과와 시간대 전환 예고·연출에 사용한다.
@@ -90,9 +84,9 @@
 ## 연결과 검증
 
 - [`SourceCode/game_view.py`](../SourceCode/game_view.py)는 일반 미로의 시트와 카탈로그를 시작 시 읽고 격자 좌표를 쿼터뷰로 투영한다. 벽·소품·캐릭터의 지면 기준점으로 가림 순서를 계산한다.
-- [`SourceCode/six_lane_view.py`](../SourceCode/six_lane_view.py)는 본게임 여섯 줄 교차 돌방을, [`BoulderPractice/boulder_practice.py`](../BoulderPractice/boulder_practice.py)는 먼지·장애물·출구 카탈로그를 읽는 독립 후방 추격 연습을 그린다.
+- [`SourceCode/six_lane_view.py`](../SourceCode/six_lane_view.py)는 여섯 줄 교차 돌방의 경사로·돌·먼지·출구를 그린다.
 - 재현 명령은 저장소 루트의 `python -m TestCode.checks_assets --require-complete`, `python -m TestCode.check_six_lane_render`, `python -m SourceCode.main --smoke`다. 등록 에셋 규격, 교차 돌방 표현, SDL 더미 입력·화면을 각각 검사한다. 에셋 규격 검사 통과는 신규 캐릭터 외형·팔 관절·접지 승인을 뜻하지 않는다. Windows 입력 차단은 별도 숨김 HWND 자동 검사로 확인했다.
-- 이번 작업본은 코딩·총괄 모델 검사에서 여섯 줄 통과와 A→B/C→D 숏컷·취소 복귀를 확인했다. 총괄 최종 표본은 93시드·회차, 경로 선택 48사례·C/D 93사례, 1,134개 지형·선택 조합이다. 코딩의 `check_game_render` 전체 SDL 회귀·독립 Practice 스모크·렌더러 분리·시각·여섯 줄 렌더 검사가 통과했다. 숨김 Windows HWND에서 W 키 5개를 유지하면서 문자 이벤트를 5개→0개로 차단했다. 사람 실키 플레이·소리 청취는 미실행이다. 기획 채팅은 소스·문서 대조와 문서 diff·링크만 확인하고 게임·에셋 검사는 실행하지 않았다. 상세 근거는 PRD 11.3절을 따른다.
+- 이번 작업본은 코딩·총괄 모델 검사에서 여섯 줄 통과와 A→B/C→D 숏컷·취소 복귀를 확인했다. 총괄 최종 표본은 93시드·회차, 경로 선택 48사례·C/D 93사례, 1,134개 지형·선택 조합이다. 코딩의 `check_game_render` 전체 SDL 회귀·렌더러 분리·시각·여섯 줄 렌더 검사가 통과했다. 숨김 Windows HWND에서 W 키 5개를 유지하면서 문자 이벤트를 5개→0개로 차단했다. 사람 실키 플레이·소리 청취는 미실행이다. 기획 채팅은 소스·문서 대조와 문서 diff·링크만 확인하고 게임·에셋 검사는 실행하지 않았다. 상세 근거는 PRD 11.3절을 따른다.
 - 완료 기준은 여섯 줄 구조·1인칭 조작, 정상 완주 A→B/C→D·중도 정확 복귀, 최신 퍼즐 3종의 기존 동작 유지다. 새 에셋 연결 승인은 별도이며 현재 보류한다.
 - 이 문서 작업에서 새 에셋·미리보기·검증 캡처를 만들지 않았다. 코딩·총괄은 검수 임시물 삭제와 기존 `output/` 25개 파일 목록·해시 보존을 보고했다. 기존 에셋·발표 자료를 보존한다.
 - 에셋 채팅은 제작을, 코딩 채팅은 게임 연결을, 기획 채팅은 기획·발표 자료를 담당한다. 총괄 채팅에서 연결 결과를 검증한다.

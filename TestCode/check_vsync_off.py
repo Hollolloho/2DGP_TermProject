@@ -16,7 +16,6 @@ def run(native=False):
     settings = {'SDL_RENDER_VSYNC':'1', 'SDL_AUDIODRIVER':'dummy'}
     if not native:
         settings['SDL_VIDEODRIVER'] = 'dummy'
-    root = Path(__file__).resolve().parents[1]
     with patch.dict(os.environ, settings), TemporaryDirectory(prefix='vsync-off-') as output:
         import pico2d.pico2d as p
         from SourceCode import game_framework, play_mode
@@ -45,8 +44,6 @@ def run(native=False):
                     stage='help' if frame.f_locals['help_open'] else 'title';break
                 if module=='SourceCode.play_mode' and frame.f_code.co_name=='render':
                     stage='play';break
-                if module=='BoulderPractice.boulder_practice' and frame.f_code.co_name=='main':
-                    stage='practice';break
                 frame=frame.f_back
             present(renderer);seen[stage]+=1
             assert sum(seen.values())<60, seen
@@ -68,20 +65,7 @@ def run(native=False):
              patch.object(play_mode.PlayMode,'__init__',init), patch.object(game_framework,'run_loop',play):
             p.SDL_SetHintWithPriority(b'SDL_RENDER_VSYNC',b'1',p.SDL_HINT_OVERRIDE)
             with patch.object(sys,'argv',['game','--seed','117']):game_framework.run()
-            with patch.dict(os.environ,{'BOULDER_OUTPUT':str(Path(output)/'practice')}):
-                from BoulderPractice import boulder_practice as practice
-                event_loop=practice.App.events
-                ticks=0
-                def events(app):
-                    nonlocal ticks
-                    event_loop(app);ticks+=1
-                    if ticks>=4:app.running=False
-                p.SDL_SetHintWithPriority(b'SDL_RENDER_VSYNC',b'1',p.SDL_HINT_OVERRIDE)
-                with patch.object(practice,'OUTPUT',Path(output)/'practice'), \
-                     patch.object(practice.App,'events',events), \
-                     patch.object(sys,'argv',['practice','--width','1280','--height','800']):
-                    practice.main()
-        for stage in (('creation',) if native else ()) + ('logo','title','help','play','practice'):
+        for stage in (('creation',) if native else ()) + ('logo','title','help','play'):
             assert seen[stage]>=2, seen
         print(f'PASS: inherited SDL_RENDER_VSYNC=1; actual presents {dict(seen)}, renderer/flags {sorted(flags)}; all VSync OFF.')
 

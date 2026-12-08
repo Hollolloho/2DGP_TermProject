@@ -6,7 +6,7 @@ from pathlib import Path
 import struct
 import time
 
-from BoulderPractice.boulder_volume import Boulder, normalize, sloped_rolled_pose, stone_mesh
+from .boulder_volume import Boulder, normalize, sloped_rolled_pose, stone_mesh
 from .first_person import step_lift, view_axes
 from .six_lane_trap import (
     BEVEL_DEPTH, HALF_WIDTH, LANE_COUNT, LANE_DEPTH, LANE_START, LENGTH,

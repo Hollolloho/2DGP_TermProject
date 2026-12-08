@@ -12,7 +12,8 @@ def run(output=None):
     from SourceCode import trap_view
     from SourceCode.game_view import View
     from SourceCode.maze_model import Game
-    from BoulderPractice.boulder_practice import Practice, View as BoulderView
+    from SourceCode.six_lane_trap import SixLaneTrap
+    from SourceCode.six_lane_view import SixLaneView
 
     output = Path(output) if output else None
     root = Path(__file__).resolve().parents[1]
@@ -67,25 +68,30 @@ def run(output=None):
             blade.capture(output/'blade-before.png')
 
         for width, height in ((640, 400), (1280, 800), (1440, 900)):
-            boulder = BoulderView(p, width, height)
-            assert settings() == before, 'BoulderView changed the blade module settings'
-            room = Practice()
-            room.release()
-            room.time, room.x, room.z = 9., .6, 12.
-            room.ball_z, room.ball_distance, room.ball_speed = 5., 8., 3.7
+            boulder = SixLaneView(p, width, height)
+            assert settings() == before, 'SixLaneView changed the blade module settings'
+            room = SixLaneTrap()
+            room.time, room.x, room.z = 3.3, .6, 12.
             for rear in (False, True):
                 room.yaw = math.pi if rear else 0.
-                boulder.draw(room)
-                reference = pixels(boulder.canvas, width, height)
+                boulder.draw_scene(room)
+                reference = pixels(boulder.canvas, boulder.w, boulder.h)
                 assert len(set(reference[::4])) > 30, 'blank boulder reference'
                 actual, points = blade_frames(blade)
                 assert actual == baseline, (width, height, rear, 'blade pixels changed')
                 assert points == projections, 'blade camera/projection changed'
                 assert settings() == before
-                boulder.draw(room)
-                assert pixels(boulder.canvas, width, height) == reference, 'boulder pixels changed'
+                boulder.draw_scene(room)
+                assert pixels(boulder.canvas, boulder.w, boulder.h) == reference, 'boulder pixels changed'
                 if output and (width, height) == (1280, 800):
-                    boulder.capture(output/f'boulder-{"rear" if rear else "front"}.png')
+                    surface = p.SDL_CreateRGBSurfaceWithFormatFrom(
+                        reference, boulder.w, boulder.h, 32, boulder.w*4, p.SDL_PIXELFORMAT_RGBA32)
+                    assert surface
+                    try:
+                        path = output/f'boulder-{"rear" if rear else "front"}.png'
+                        assert p.IMG_SavePNG(surface, str(path).encode('utf-8')) == 0
+                    finally:
+                        p.SDL_FreeSurface(surface)
             boulder.close()
             boulder = None
             print(f'PASS: {width}x{height} front/rear boulder and four blade poses keep identical pixels.')

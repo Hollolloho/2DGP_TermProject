@@ -18,7 +18,7 @@ def run(output=None):
     os.environ['SDL_VIDEODRIVER'] = 'dummy'
     os.environ['SDL_AUDIODRIVER'] = 'dummy'
     import pico2d.pico2d as p
-    from BoulderPractice.boulder_volume import sloped_rolled_pose
+    from SourceCode.boulder_volume import sloped_rolled_pose
     from SourceCode.six_lane_trap import CYCLE_SECONDS, LANE_COUNT, RADIUS, SixLaneTrap
     from SourceCode.six_lane_view import SixLaneView
 
@@ -111,25 +111,16 @@ def run(output=None):
         room.x = room.z = 0.
         room.time = 3.3
 
-        # Drawing either previous renderer must not alter the new room's camera or textures.
-        from BoulderPractice.boulder_practice import Practice, View as PracticeView
+        # Drawing the blade corridor must preserve the stone room's camera and textures.
         from SourceCode.game_view import View as GameView
         from SourceCode.maze_model import Game
-        standalone, main_view = None, None
+        main_view = GameView(Path(__file__).resolve().parents[1])
         try:
-            standalone = PracticeView(p, width, height)
-            main_view = GameView(Path(__file__).resolve().parents[1])
-            legacy = Practice()
-            legacy.time, legacy.z = 1., 4.
-            standalone.draw_scene(legacy)
             main_view.corridor.draw(Game())
             view.draw_scene(room)
             assert entry == read_frame()
         finally:
-            if standalone is not None:
-                standalone.close()
-            if main_view is not None:
-                main_view.close()
+            main_view.close()
 
         frames = (
             ('01-entry-six-stones', 3.3, 0., 0., 0.),

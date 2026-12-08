@@ -2,16 +2,15 @@
 
 ## Windows에서 바로 플레이
 
-**[Windows 64비트용 게임 ZIP 다운로드](https://github.com/Hollolloho/2DGP_TermProject/releases/download/windows-2026-12-08/2DGP_TermProject-main-7c60e32-Windows-x64.zip)** · [최신 릴리스 보기](https://github.com/Hollolloho/2DGP_TermProject/releases/latest)
+**[Windows 64비트용 게임 ZIP 다운로드](https://github.com/Hollolloho/2DGP_TermProject/releases/latest/download/2DGP_TermProject-Windows-x64.zip)** · [최신 릴리스 보기](https://github.com/Hollolloho/2DGP_TermProject/releases/latest)
 
-ZIP을 모두 압축 해제한 뒤 `MazeEscape.exe`를 실행한다. 돌 추격 무적 연습은 같은 폴더의 `BoulderPractice.exe`로 실행한다. Python은 별도로 설치할 필요가 없다.
+ZIP을 모두 압축 해제한 뒤 `MazeEscape.exe`를 실행한다. Python은 별도로 설치할 필요가 없다.
 
 ## 프로젝트 자료
 
 - **3차 발표** · [게임 소개 PDF](<2026_2DGP_3차발표_게임소개.pdf>) · [발표 영상](<Docs/2dgp_3차발표.mp4>)
 - [게임 기획서](Docs/PRD.md)
 - [교체 에셋 제작 목록](Docs/ASSET_TASKS.md)
-- [돌 추격 무적 연습 안내](Docs/BOULDER_PRACTICE.md)
 - [발표 자료](<Docs/초보자를 위한 미로 탈출 안내서.pptx>)
 - [발표용 상세 기획안](<Docs/초보자를 위한 미로 탈출 안내서_기획안.pptx>)
 
@@ -19,7 +18,7 @@ ZIP을 모두 압축 해제한 뒤 `MazeEscape.exe`를 실행한다. 돌 추격 
 
 일반 실행은 한국공학대학교 크레딧과 석조 미로 타이틀을 거쳐 시작한다. 타이틀에서 게임 시작·조작법·설정·종료를 선택할 수 있다.
 
-일반 미로 탐색, 시간대별 지형 변형, 수호자 전투, 퍼즐 3종(마우스 미로·두 문양 석판 방·경로 선택), 1인칭 칼날방·여섯 줄 교차 돌방과 중앙 로프 F 탈출이 연결되어 있다. 본게임 돌방은 여섯 경사로가 연속되고 홀수 줄은 왼쪽→오른쪽, 짝수 줄은 오른쪽→왼쪽으로 돌이 구르며 중앙을 가로질러 정면 출구로 나간다. 후방 추격 방식은 별도 무적 연습에만 남긴다.
+일반 미로 탐색, 시간대별 지형 변형, 수호자 전투, 퍼즐 3종(마우스 미로·두 문양 석판 방·경로 선택), 1인칭 칼날방·여섯 줄 교차 돌방과 중앙 로프 F 탈출이 연결되어 있다. 본게임 돌방은 여섯 경사로가 연속되고 홀수 줄은 왼쪽→오른쪽, 짝수 줄은 오른쪽→왼쪽으로 돌이 구르며 중앙을 가로질러 정면 출구로 나간다.
 
 일반 미로는 2D 격자 위에 쿼터뷰 바닥·벽·소품·입출구와 해골 수호자를 그린다. 대기·걷기·달리기는 초기 탐험가 시트에서 재생한다. 여덟 방향 모두 단검을 한 번 휘두른다. 발 위치와 벽의 지면 기준점으로 가림 순서를 계산한다. 함정방에 들어가면 마우스 좌우 이동으로 수평 360°를 둘러보는 1인칭으로 전환된다.
 
@@ -27,12 +26,11 @@ ZIP을 모두 압축 해제한 뒤 `MazeEscape.exe`를 실행한다. 돌 추격 
 
 ## 소스에서 실행
 
-저장소 루트에서 실행한다. Python과 `requirements.txt`의 pico2d·transitions가 필요하다. 본게임 HUD는 저장소에 포함된 SUIT·Noto Serif KR·Pretendard를 사용한다. Windows 타이틀과 독립 돌 연습은 시스템 글꼴을 사용한다.
+저장소 루트에서 실행한다. Python과 `requirements.txt`의 pico2d·transitions가 필요하다. 본게임 HUD는 저장소에 포함된 SUIT·Noto Serif KR·Pretendard를 사용한다. Windows 타이틀은 시스템 글꼴을 사용한다.
 
 ```powershell
 python -m pip install -r requirements.txt
 python -m SourceCode.main
-python -m BoulderPractice.boulder_practice
 ```
 
 첫 실행은 1920×1080 전체화면이며, 모니터가 이를 지원하지 않으면 기본 디스플레이 모드를 사용한다. 타이틀의 설정 버튼, 플레이 중 Esc → 설정 또는 F2에서 화면 모드·해상도·배경음·효과음을 조절한다. 적용한 값은 `output/settings.json`에 저장하고, 취소하면 원래 음량으로 돌아간다. 쿼터뷰와 HUD의 논리 해상도는 640×400이다. 게임 화면은 창 크기에 맞춰 8:5 비율로 표시한다. 기본 시드는 117이다. `--seed`로 배치를 바꾸고, `--overview`로 전체 미로를 보거나 `--trap-preview`로 칼날방에서 바로 시작할 수 있다. 실행 시 SDL 렌더러 이름과 `vsync=OFF target_fps=144`를 출력한다. 144는 프레임 제한 목표이며 실제 FPS는 환경과 장면에 따라 달라진다.
@@ -86,7 +84,7 @@ python -m SourceCode.main --test-course
 
 수호자는 통행 가능한 이웃 칸을 순찰하다 벽에 가리지 않은 6칸 이내에서 플레이어를 발견한다. 연속 1초간 보이고 1.25칸 사거리 안에 들어오면 `!`로 450ms 공격을 예고한다. 실제 적중 순간에도 고정된 공격 방향의 앞쪽인지, 거리와 벽 가림을 확인해 피해 15를 주고, 650ms에 회수를 마친다. 적중 시점 이후 쿨다운은 1.1초다. 시야가 끊기면 마지막으로 본 칸을 추적하며 연속 2초 동안 재발견하지 못하면 순찰로 돌아간다. 1초·2초는 초기 튜닝값이며 `GUARD_DETECT_SECONDS`·`GUARD_LOST_SECONDS`로 관리한다. 네 방향 이동·공격은 `guardian_motion_v1` 시트를 사용한다.
 
-함정방과 독립 돌 연습은 포커스가 있는 동안 상대 마우스를 사용하고, 포커스 상실이나 방 이탈 때 해제한다. 본게임은 시작과 포커스 복귀 때 SDL 텍스트 입력을 중지하며 Windows에서는 IME 연결도 해제한다. 재현 명령은 아래 검사 항목에 있다.
+함정방은 포커스가 있는 동안 상대 마우스를 사용하고, 포커스 상실이나 방 이탈 때 해제한다. 본게임은 시작과 포커스 복귀 때 SDL 텍스트 입력을 중지하며 Windows에서는 IME 연결도 해제한다. 재현 명령은 아래 검사 항목에 있다.
 
 ### 시간대와 퍼즐 3종
 
@@ -108,7 +106,7 @@ python -m SourceCode.main --test-course
 
 확정 규칙은 **퍼즐로 막힌 길 개방, 함정방 통과로 길 단축**이다. 칼날방 A를 끝까지 통과하면 B로, 여섯 줄 교차 돌방 C를 지나 정면 출구를 통과하면 D로 이동한다. 연결 출구는 중앙까지 남은 탐색을 보존하는 외부 통로에 둔다. 함정방의 무기 지급·보상 획득 기록은 사용하지 않는다.
 
-Backspace 중도 취소와 시간대 전환 때 입장 직전의 정확한 외부 좌표·방향으로 복귀한다. 사망은 실패이며 본게임 돌 접촉은 즉사다. 독립 후방 추격 연습은 무적이다.
+Backspace 중도 취소와 시간대 전환 때 입장 직전의 정확한 외부 좌표·방향으로 복귀한다. 사망은 실패이며 본게임 돌 접촉은 즉사다.
 
 **석조 미로 HUD**는 탐색 중 체력·스태미너, 남은 시간을 담은 시간대 다이얼, 방문 지도 버튼과 중앙 로프 방향을 가리키는 나침반을 표시한다. 상호작용이 가능한 곳에서는 캐릭터 옆에 F 안내가 나타난다.
 
@@ -117,7 +115,7 @@ Backspace 중도 취소와 시간대 전환 때 입장 직전의 정확한 외�
 - 대기·걷기·달리기·피격은 초기 탐험가 `player_explorer_v1/explorer.png`를 사용한다. 공격은 같은 캐릭터의 기존 `player_explorer_attack_v2/explorer.png`와 `moving-attack.png`를 사용한다. [캐릭터 설정](config/explorer.json)에서 방향별 착지 프레임, 보폭, 베기 순서와 시간을 조정할 수 있다.
 - 본편 쿼터뷰 문틀은 `sprite/quarter/shortcuts_v1/`을 사용한다. 검수 코스는 `course_entrances_v1/`의 A/B·C/D·P·L·1/2 문틀과 1인칭 출구 이미지를 사용한다. 지형·소품·해골 수호자는 각 아틀라스의 프레임과 지면 기준점으로 배치한다.
 - 타이틀의 중앙 로프 배경과 메뉴 버튼, HUD 아이콘, 방문 지도와 퍼즐 패널 이미지는 `sprite/ui/stone_maze/`에 있다. 퍼즐의 통로와 벽은 공용 석재 재질로 그린다.
-- 독립 후방 추격 연습은 `sprite/traps/boulder_room_v2/catalog.json`의 `props`와 `exits`를 읽는다. 본게임은 `six_lane_trap.py`·`six_lane_view.py`의 교차 경사로와 공용 석재·돌 재질을 사용한다.
+- 돌방은 `six_lane_trap.py`·`six_lane_view.py`의 교차 경사로와 공용 석재·돌 재질을 사용한다.
 - `sprite/traps/boulder_chase_v1/catalog.json`은 **먼지 전용**이다.
 - 1인칭 벽·바닥·천장 원본 재질, 회전 돌 재질, 칼날, 불꽃·검격 효과, 효과음은 재사용한다.
 
@@ -149,11 +147,8 @@ python -m TestCode.check_game_audio
 python -m TestCode.checks_topdown
 python -m TestCode.checks_phase_changes
 python -m TestCode.checks_gait
-python -m TestCode.check_boulder_practice
 python -m TestCode.check_corridor_isolation
-python -m TestCode.check_visuals
 python -m SourceCode.main --smoke
-python -m BoulderPractice.boulder_practice --smoke --width 1280 --height 800
 ```
 
 규칙 검사는 시선 기준 이동, 후보의 통행·선택문 개방·회차별 생략, 정상 완주의 연결 출구 이동·중도 정확 복귀·사망·회차 초기화를 확인한다. 퍼즐 검사는 경유 순서, 두 문양 연결과 실제 보행, 예약 개방과 시간대 경계를 확인한다. `--smoke`는 더미 SDL로 실행한다. 실제 창의 키·마우스 조작, 소리, 장면별 FPS는 실기 검수 항목이다.
